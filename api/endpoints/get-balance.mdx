@@ -1,7 +1,7 @@
 ---
 title: 'Get Balance'
 openapi: 'GET /balance'
-description: 'Retrieve your business balance'
+description: 'Retrieve your business balance (prepaid credit for Payviox fees, negative when an amount is due) and your payout balance, in cents'
 ---
 
 ## Overview
@@ -11,6 +11,15 @@ Returns your current business balance and payout balance in cents. Use this endp
 <Note>
   All amounts are returned in **cents** (e.g., `1500000` = $15,000.00).
 </Note>
+
+## Negative balance: amount due
+
+Your business balance is **prepaid credit**: Payviox fees are taken from it for every payment. When it no longer covers them, `balance` becomes **negative**, and its absolute value is the amount you owe Payviox (e.g., `-18879` = $188.79 due).
+
+- Settle it with a deposit from the dashboard (**Balance → Deposit**). The deposit is credited once our team has received it.
+- The dashboard warns you when the balance covers less than about a week of fees, and a message goes to your Discord, Slack or Telegram notification channels if you set them up.
+
+`payout_balance` is a separate balance, used for payouts.
 
 ## Authentication
 
@@ -128,6 +137,13 @@ func main() {
 {
   "balance": 1500000,
   "payout_balance": 500000
+}
+```
+
+```json Amount due (200)
+{
+  "balance": -18879,
+  "payout_balance": 0
 }
 ```
 
