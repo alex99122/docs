@@ -107,7 +107,7 @@ components:
       properties:
         balance:
           type: integer
-          description: Current business balance in cents (e.g., 1500000 = $15,000.00)
+          description: Current business balance in cents (e.g., 1500000 = $15,000.00). Prepaid credit for Payviox fees; a negative value is the amount due (e.g., -18879 = $188.79 owed), charged monthly to the card saved in the dashboard (automatic debit) or settled by a deposit.
         payout_balance:
           type: integer
           description: Current payout balance in cents (e.g., 500000 = $5,000.00)
@@ -593,7 +593,7 @@ paths:
     get:
       operationId: getBalance
       summary: Get Balance
-      description: Retrieve your current business balance
+      description: Retrieve your current business balance (prepaid credit for Payviox fees, negative when an amount is due) and your payout balance
       tags:
         - Business
       responses:

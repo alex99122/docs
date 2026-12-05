@@ -373,7 +373,7 @@ Response (200):
 { "balance": 1500000, "payout_balance": 500000 }
 ```
 
-Both values in cents.
+Both values in cents. `balance` is prepaid credit: Payviox fees are taken from it for every payment. A negative `balance` is the amount owed to Payviox (`-18879` = $188.79 due), charged on the 1st of each month to the card saved in the dashboard (Balance → Automatic debit, card processing fees added; failed debits retried 3 and 7 days later, payments never interrupted), or settled by a deposit (Balance → Deposit). Without a saved card, the dashboard and the merchant's Discord/Slack/Telegram notification channels warn when it covers less than about a week of fees. `payout_balance` is a separate balance, used for payouts.
 
 ### GET /payment/{session_id} — Get Payment Details
 
