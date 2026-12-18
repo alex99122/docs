@@ -130,7 +130,7 @@ Not for subscriptions: the SDK uses the public key, and a `subscription` session
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `amount` | number | Amount in cents. Min 100 ($1.00). Must equal sum of items. |
+| `amount` | number | Amount in cents. Min 100 ($1.00), max 100000000 ($1,000,000.00). Must equal sum of items. |
 | `currency` | string | ISO currency code: `USD`, `EUR`, `GBP`, etc. |
 | `customer` | string | Customer identifier (email or ID) |
 | `description` | string | Human-readable payment description |
@@ -304,7 +304,7 @@ Request body:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `amount` | integer | yes | Amount in cents. Min 100. Must equal sum of items. |
+| `amount` | integer | yes | Amount in cents. Min 100, max 100000000 ($1,000,000.00); above, 400. Must equal sum of items. |
 | `currency` | string | yes | ISO currency code |
 | `customer` | string | yes | Customer identifier |
 | `order_id` | string | yes | Unique order ID |

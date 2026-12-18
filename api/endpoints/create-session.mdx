@@ -718,6 +718,7 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
     **Common causes:**
     - Required fields missing (`amount`, `currency`, `customer`, `order_id`, `items`)
     - Amount does not match the sum of item prices
+    - Amount above `100000000` cents ($1,000,000.00), the maximum per session
     - Invalid item structure (missing name, quantity, or price)
 
     ```json
