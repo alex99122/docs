@@ -30,6 +30,7 @@ components:
         price:
           type: integer
           minimum: 1
+          maximum: 100000000
           description: Price per unit in cents
     CreateSessionRequest:
       type: object
@@ -43,7 +44,8 @@ components:
         amount:
           type: integer
           minimum: 100
-          description: Payment amount in cents (e.g., 10000 = $100.00)
+          maximum: 100000000
+          description: Payment amount in cents (e.g., 10000 = $100.00), from 100 ($1.00) to 100000000 ($1,000,000.00)
         currency:
           type: string
           maxLength: 3
