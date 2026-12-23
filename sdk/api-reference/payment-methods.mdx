@@ -1,6 +1,6 @@
 ---
 title: "Payment Methods"
-description: "Understanding and using payment method identifiers"
+description: "How to choose a paymentMethodId: getPaymentsMethods() returns an object whose keys are the IDs (stripe_credit, paypal, kakaopay_kr…). Includes selection, filtering by country, and common use cases"
 icon: "credit-card"
 ---
 
@@ -24,7 +24,7 @@ Choose the appropriate payment method based on your business logic (currency, co
 </Step>
 
 <Step title="Use the payment method ID">
-Pass the `id` property of the selected payment method as the `paymentMethodId` parameter in `createSession()`.
+Pass the **key** of the selected payment method as the `paymentMethodId` parameter in `createSession()`.
 </Step>
 
 <Step title="Payment is processed">
@@ -37,26 +37,22 @@ The customer will be directed to pay using the specified payment method.
 ### Example with payment method selection
 
 ```javascript
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 async function processPayment() {
   try {
-    // Step 1: Get available payment methods
+    // Step 1: Get available payment methods, an object keyed by payment method ID
     const methods = await payviox.getPaymentsMethods({
-      currencies: 'USD'
+      countries: 'US'
     });
+    const ids = Object.keys(methods);
 
-    // Step 2: Select a payment method (e.g., prefer card payments)
-    let selectedMethod = methods.find(m => m.type === 'card');
-    
-    // Fallback to first available method if card not available
-    if (!selectedMethod && methods.length > 0) {
-      selectedMethod = methods[0];
-    }
-
-    if (!selectedMethod) {
+    if (ids.length === 0) {
       throw new Error('No payment methods available');
     }
+
+    // Step 2: Select a payment method (e.g., prefer card payments)
+    const paymentMethodId = ['stripe_credit', 'whop_card'].find((id) => ids.includes(id)) ?? ids[0];
 
     // Step 3: Create session with the payment method ID
     await payviox.createSession({
@@ -64,7 +60,7 @@ async function processPayment() {
       currency: 'USD',
       customer: 'user@example.com',
       description: 'Order payment',
-      paymentMethodId: selectedMethod.id, // Use the payment method ID
+      paymentMethodId, // The key of the selected method
       order_id: 'order_' + Date.now(),
       items: [
         { name: 'Product', quantity: 1, price: 5000 }
@@ -81,26 +77,26 @@ async function processPayment() {
 
 ## Payment method object structure
 
-When you call `getPaymentsMethods()`, each payment method object contains the following properties:
+`getPaymentsMethods()` returns an object: the key is the ID to use as `paymentMethodId`, the value contains the following properties. There is no `id` or `type` property.
 
 | Property | Type | Description | Example |
 |----------|------|-------------|---------|
-| `id` | `string` | Unique identifier used as `paymentMethodId` in `createSession()` | `'stripe_credit'`, `'pm_bank_transfer'` |
-| `name` | `string` | Human-readable name to display to users | `'Credit Card'`, `'Bank Transfer'` |
-| `type` | `string` | Payment type category | `'card'`, `'bank_transfer'`, `'wallet'` |
-| `currencies` | `string[]` | List of supported currency codes (ISO 4217) | `['USD', 'EUR', 'GBP']` |
-| `countries` | `string[]` | List of supported country codes (ISO 3166-1 alpha-2) | `['US', 'FR', 'DE']` |
+| `name` | `string` | Human-readable name to display to users | `'Credit Card'`, `'PayPal'` |
+| `image` | `string` | Logo URL | `'https://img.payviox.com/payment-method/paypal.svg'` |
+| `fees` | `object` | `static_fees` in cents, `percent_fees` in hundredths of a percent | `{ static_fees: 30, percent_fees: 290 }` |
+| `currencies` | `string[]` or `null` | Used by the `currencies` filter only: the customer is always charged in USD | `['USD']` |
+| `countries` | `string[]` or `null` | Country codes (ISO 3166-1 alpha-2) where the method is offered. `null`: everywhere | `['US', 'FR', 'DE']` |
+
+Examples of IDs: `stripe_credit` and `whop_card` (cards), `paypal`, `kakaopay_kr` and `bancontact_be` (Payssion local methods), `uniwire_usdt_trc20` and `mixpay` (crypto). Only the methods of the providers connected to your account can be used: always read the IDs from `getPaymentsMethods()`.
 
 ## Common use cases
 
 | Use Case | Description | Implementation |
 |----------|-------------|----------------|
-| **Force specific payment type** | Only allow card payments, bank transfers, etc. | Filter `methods` array by `type` property: `methods.find(m => m.type === 'card')` |
-| **Filter by currency** | Show only payment methods supporting a specific currency | Use `getPaymentsMethods({ currencies: 'USD' })` or filter by `currencies` array |
-| **Filter by country** | Show only payment methods available in customer's country | Use `getPaymentsMethods({ countries: 'FR' })` or filter by `countries` array |
-| **Custom payment selector** | Build a UI to let users choose their payment method | Loop through `methods` array and display each `name` with a selector button |
-| **Save user preference** | Remember and reuse customer's preferred payment method | Store the `id` from their previous choice and reuse it in subsequent transactions |
-| **Multi-currency support** | Dynamically load payment methods based on selected currency | Call `getPaymentsMethods()` with different `currencies` parameter when currency changes |
+| **Force a payment method** | Only allow card payments, for example | Pass its ID: `paymentMethodId: 'stripe_credit'` |
+| **Filter by country** | Show only payment methods available in customer's country | Use `getPaymentsMethods({ countries: 'FR' })` |
+| **Custom payment selector** | Build a UI to let users choose their payment method | Loop over `Object.entries(methods)` and display each `name` with a selector button |
+| **Save user preference** | Remember and reuse customer's preferred payment method | Store the ID (the key) of their previous choice and reuse it in subsequent transactions |
 
 ## Filtering options
 
@@ -108,24 +104,18 @@ The `getPaymentsMethods()` method accepts optional filters:
 
 | Filter | Type | Description | Example |
 |--------|------|-------------|---------|
-| `currencies` | `string \| string[]` | Filter by one or multiple currency codes | `'USD'` or `['USD', 'EUR']` |
+| `currencies` | `string \| string[]` | Filter by one or multiple currency codes. Sessions are always in USD | `'USD'` |
 | `countries` | `string \| string[]` | Filter by one or multiple country codes | `'FR'` or `['FR', 'DE', 'ES']` |
 
 **Example usage:**
 
 ```javascript
-// Single currency
-const usdMethods = await payviox.getPaymentsMethods({ currencies: 'USD' });
+// One country
+const frenchMethods = await payviox.getPaymentsMethods({ countries: 'FR' });
 
-// Multiple currencies
-const euroMethods = await payviox.getPaymentsMethods({ 
-  currencies: ['EUR', 'GBP'] 
-});
-
-// Currency and country
-const frenchMethods = await payviox.getPaymentsMethods({ 
-  currencies: 'EUR',
-  countries: 'FR'
+// Several countries
+const euMethods = await payviox.getPaymentsMethods({
+  countries: ['FR', 'DE', 'ES']
 });
 ```
 

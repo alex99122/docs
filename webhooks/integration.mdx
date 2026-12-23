@@ -26,7 +26,7 @@ Webhooks allow Payviox to send real-time notifications to your server when payme
     Paste your endpoint URL in the webhook URL field
   </Step>
   <Step title="Save Your Webhook Token">
-    Copy your webhook token - you'll need it to verify webhook signatures
+    Copy your webhook token from **Developers** > **API keys** > **IPN key (webhooks)** - you'll need it to verify webhook signatures
   </Step>
   <Step title="Select Webhook Events">
     Choose which events you want to receive. By default, only `succeeded` is enabled.
@@ -42,7 +42,7 @@ You can subscribe to the following webhook events:
 | `succeeded` | Payment completed successfully | ✅ Always enable |
 | `pending_review` | Payment flagged for fraud review | ✅ If using fraud detection |
 | `declined` | Payment declined by fraud prevention | ✅ If using fraud detection |
-| `refunded` | Refund processed | ✅ If you process refunds |
+| `refunded` | Full refund made at the provider, for [the providers that report it](/guides/refunds#how-you-find-out-a-payment-was-refunded) | ✅ If you process refunds |
 | `expired` | Payment session expired without completion | ⚪ Optional |
 | `incomplete` | Crypto payment underpaid — customer sent less than requested | ⚪ Optional (crypto only) |
 | `subscription_payment_failed` | A subscription renewal charge failed (includes `failure_reason`) | ✅ If you sell [subscriptions](/guides/subscriptions) |
@@ -62,7 +62,7 @@ Payviox sends webhooks with the following structure:
   "currency": "USD",
   "fees": 350,
   "metadata": {
-    "integration_session_id": "sess_abc123xyz"
+    "integration_session_id": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
   },
   "type": "succeeded",
   "provider": "stripe",
@@ -92,23 +92,23 @@ Payviox sends webhooks with the following structure:
 ### Payload Fields
 
 <ParamField path="amount" type="integer" required>
-  The payment amount in the smallest currency unit (e.g., cents for USD)
+  The price you set when creating the session, in US dollar cents, without the fees paid by the customer
 </ParamField>
 
 <ParamField path="currency" type="string" required>
-  Three-letter ISO currency code (e.g., USD, EUR, GBP)
+  Always US dollars. The case depends on the provider (`usd` with Stripe, `USD` with the others): compare it case-insensitively
 </ParamField>
 
 <ParamField path="fees" type="integer">
-  Total fees amount in the smallest currency unit (e.g., cents for USD). The customer pays `amount + fees = total`. This field is present when fees have been calculated for the transaction.
+  Total fees amount in US dollar cents. The customer pays `amount + fees = total`. This field is present when fees have been calculated for the transaction.
 </ParamField>
 
 <ParamField path="metadata" type="object" required>
-  Custom metadata associated with the payment session
+  The `metadata` you sent when creating the session, plus `integration_session_id`
   
   <Expandable title="metadata properties">
     <ParamField path="integration_session_id" type="string">
-      The unique session identifier from Payviox
+      The `session_id` returned when you created the session. Use it with [`GET /payment/{session_id}`](/api/endpoints/get-payment-details).
     </ParamField>
   </Expandable>
 </ParamField>
@@ -117,8 +117,8 @@ Payviox sends webhooks with the following structure:
   The payment event type. Possible values:
   - `succeeded`: Payment completed successfully. You can fulfill the order.
   - `pending_review`: Payment flagged for fraud review. Do NOT ship until you receive `succeeded` or `declined`.
-  - `declined`: Payment declined by fraud prevention. Customer has been automatically refunded.
-  - `refunded`: A refund has been processed for this transaction.
+  - `declined`: Payment declined by fraud prevention. The customer gets the money back automatically with some providers only: see [declined payments](/guides/refunds#declined-payments).
+  - `refunded`: The payment was fully refunded at the provider. Opt-in event, sent for [some providers only](/guides/refunds#how-you-find-out-a-payment-was-refunded).
   - `expired`: Payment session expired without completion.
   - `incomplete`: A crypto payment came in short (less than the requested amount). Opt-in event. Includes `amount_remaining` (how much is still due). Do NOT fulfill until you receive `succeeded`.
   - `subscription_payment_failed`: A subscription renewal charge failed. Opt-in event. Includes `failure_reason`. See [Subscription events](#subscription-events).
@@ -130,7 +130,7 @@ Payviox sends webhooks with the following structure:
 </ParamField>
 
 <ParamField path="order_id" type="string" required>
-  Your unique order identifier
+  The `order_id` you sent when creating the session
 </ParamField>
 
 <ParamField path="items" type="array" required>
@@ -144,7 +144,7 @@ Payviox sends webhooks with the following structure:
       Quantity purchased
     </ParamField>
     <ParamField path="price" type="integer">
-      Item price in smallest currency unit
+      Unit price in US dollar cents
     </ParamField>
   </Expandable>
 </ParamField>
@@ -185,7 +185,7 @@ Payviox sends webhooks with the following structure:
 </ParamField>
 
 <ParamField path="amount_remaining" type="integer">
-  Only present on `incomplete` events. The amount still due, in the smallest currency unit (e.g., cents for USD) — how much more the customer must send to complete the payment. The amount already received equals `amount - amount_remaining`.
+  Only present on `incomplete` events. The amount still due, in US dollar cents — how much more the customer must send to complete the payment. The amount already received equals `amount - amount_remaining`.
 </ParamField>
 
 <ParamField path="subscription" type="object">
@@ -259,27 +259,35 @@ Payviox sends different webhook events based on the payment lifecycle. Here's wh
 ### `declined` - Fraud Declined
 
 <Card title="❌ Declined (Fraud)" icon="ban" color="#ef4444">
-  The payment was automatically declined by the fraud prevention system. **The customer has been automatically refunded.**
+  The payment was declined by the fraud prevention system, automatically or after a review. **Do NOT ship the order, and check whether you must refund the customer.**
   
   **Typical flow:**
   1. Customer completes payment
-  2. Fraud score exceeds threshold
-  3. Automatic refund is issued
-  4. You receive `declined` webhook
-  5. Do NOT ship the order
+  2. Fraud score exceeds threshold, or a reviewer declines the payment
+  3. You receive `declined` webhook
+  4. Do NOT ship the order
+  5. Refund the customer at the provider if the money was taken
 </Card>
+
+<Warning>
+  **A `declined` payment isn't always refunded.** With Stripe cards, Apple Pay, Google Pay and Link, the authorization is canceled and nothing is charged. With WHOP, the authorization is canceled or the payment is refunded automatically. With every other provider, and with Stripe local methods (iDEAL, Bancontact, BLIK…), **the money was taken and you must refund it yourself** from the provider's dashboard. See [Refunds](/guides/refunds#declined-payments).
+</Warning>
 
 ### `refunded` - Payment Refunded
 
 <Card title="↩️ Refunded" icon="rotate-left" color="#3b82f6">
-  A refund has been processed for this transaction.
+  The payment was fully refunded at the provider.
   
   **Typical flow:**
   1. Original payment was successful
-  2. Refund is requested (by you or the customer)
-  3. Refund is processed
-  4. You receive `refunded` webhook
+  2. You refund the customer from the provider's dashboard
+  3. The provider notifies Payviox
+  4. You receive `refunded` webhook, with the original `amount`
 </Card>
+
+<Warning>
+  Not every provider reports refunds to Payviox. **A refund made in your Stripe or PayPal dashboard doesn't send this webhook**: update the order yourself. See [Refunds](/guides/refunds#how-you-find-out-a-payment-was-refunded) for the list.
+</Warning>
 
 ### `expired` - Session Expired
 
@@ -298,7 +306,7 @@ Payviox sends different webhook events based on the payment lifecycle. Here's wh
 <Card title="⚠️ Incomplete" icon="triangle-exclamation" color="#e6a01e">
   A crypto payment came in short — the customer sent less than the requested amount. This is an **opt-in** event (enable it in your webhook settings), and only applies to crypto payments.
 
-  The payload includes **`amount_remaining`** (how much is still due, in the smallest currency unit). The amount already received equals `amount - amount_remaining`.
+  The payload includes **`amount_remaining`** (how much is still due, in US dollar cents). The amount already received equals `amount - amount_remaining`.
 
   **Typical flow:**
   1. Customer pays a crypto invoice but sends less than the requested amount
@@ -346,7 +354,7 @@ Payviox sends different webhook events based on the payment lifecycle. Here's wh
 
 - **Signup**: the first payment goes through the usual flow, fraud review included — it can be `pending_review` before `succeeded`. The subscription is created when it succeeds.
 - **Renewals** are charged by Stripe and arrive directly as `succeeded` (no fraud review). `metadata` contains your signup metadata plus the renewal's own `integration_session_id`. `amount` is your price per period and `fees` the fees added for the customer.
-- **Idempotency**: keep deduplicating on `order_id` + `type`. Each cycle has its own `order_id`, so a renewal never collides with the signup or with another renewal.
+- **Idempotency**: deduplicate on `metadata.integration_session_id` + `type`, as for one-time payments. Each cycle has its own session, so a renewal never collides with the signup or with another renewal.
 - **Finding your customer**: the webhook `customer` field holds the payer's billing details, not your customer ID. Put your own IDs in `metadata` when you create the signup session: they're sent with every event of the subscription.
 
 ### Example payloads
@@ -577,7 +585,7 @@ public function handleWebhook(Request $request) {
             break;
             
         case 'declined':
-            // Payment declined by fraud prevention - customer refunded
+            // Declined by fraud prevention - do not ship, refund at the provider if the money was taken
             $this->handleDeclinedPayment($data['order_id']);
             break;
             
@@ -618,11 +626,10 @@ function verifyWebhookSignature(payload, receivedSignature, webhookToken) {
         .update(payload)
         .digest('hex');
     
-    // Use timingSafeEqual to prevent timing attacks
-    return crypto.timingSafeEqual(
-        Buffer.from(computedSignature),
-        Buffer.from(receivedSignature)
-    );
+    // Use timingSafeEqual to prevent timing attacks (it throws if the lengths differ)
+    const expected = Buffer.from(computedSignature);
+    const received = Buffer.from(receivedSignature || '');
+    return expected.length === received.length && crypto.timingSafeEqual(expected, received);
 }
 
 const app = express();
@@ -658,7 +665,7 @@ app.post('/api/webhook', express.raw({ type: 'application/json' }), (req, res) =
             break;
             
         case 'declined':
-            // Payment declined by fraud prevention - customer refunded
+            // Declined by fraud prevention - do not ship, refund at the provider if the money was taken
             handleDeclinedPayment(data.order_id);
             break;
             
@@ -695,6 +702,7 @@ app.listen(3000, () => {
 import hmac
 import hashlib
 import json
+import os
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -717,7 +725,7 @@ def handle_webhook():
     payload = request.get_data(as_text=True)
     
     # Get the signature from headers
-    received_signature = request.headers.get('Signature')
+    received_signature = request.headers.get('Signature', '')
     
     # Your webhook token from environment variable
     webhook_token = os.environ.get('PAYVIOX_WEBHOOK_TOKEN')
@@ -736,7 +744,7 @@ def handle_webhook():
         # Payment flagged for fraud review - DO NOT ship yet
         update_order_status(data['order_id'], 'pending_review')
     elif data['type'] == 'declined':
-        # Payment declined by fraud prevention - customer refunded
+        # Declined by fraud prevention - do not ship, refund at the provider if the money was taken
         handle_declined_payment(data['order_id'])
     elif data['type'] == 'refunded':
         handle_refund(data['order_id'], data)
@@ -806,7 +814,7 @@ post '/api/webhook' do
     # Payment flagged for fraud review - DO NOT ship yet
     update_order_status(data['order_id'], 'pending_review')
   when 'declined'
-    # Payment declined by fraud prevention - customer refunded
+    # Declined by fraud prevention - do not ship, refund at the provider if the money was taken
     handle_declined_payment(data['order_id'])
   when 'refunded'
     handle_refund(data['order_id'], data)
@@ -910,7 +918,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
         // Payment flagged for fraud review - DO NOT ship yet
         updateOrderStatus(data.OrderID, "pending_review")
     case "declined":
-        // Payment declined by fraud prevention - customer refunded
+        // Declined by fraud prevention - do not ship, refund at the provider if the money was taken
         handleDeclinedPayment(data.OrderID)
     case "refunded":
         handleRefund(data.OrderID, data)
@@ -957,7 +965,7 @@ Payviox implements an automatic retry mechanism for failed webhook deliveries:
 </Steps>
 
 <Info>
-  After 4 failed attempts, the webhook will be marked as failed. You can manually retry failed webhooks from the Payviox Dashboard.
+  After 4 failed attempts, the webhook will be marked as failed. You can retry failed webhooks from the dashboard, under [Developers > Operations](https://dash.payviox.com/developers?section=operations).
 </Info>
 
 ### Success Criteria
@@ -994,7 +1002,7 @@ A webhook is considered successfully delivered when your endpoint:
     - Not implementing idempotency checks
     - Slow response times causing retries
     
-    **Solution:** Implement idempotency on `order_id` + `type` (each subscription cycle has its own `order_id`), and respond quickly with 200 OK.
+    **Solution:** Implement idempotency on `metadata.integration_session_id` + `type`, and respond quickly with 200 OK. Don't use `order_id` + `type`: an order can have several sessions (a customer who tries again, for example), and you would miss a second payment to refund.
   </Accordion>
   
   <Accordion title="Webhook Timeout">
@@ -1008,22 +1016,20 @@ A webhook is considered successfully delivered when your endpoint:
 
 ## Security Checklist
 
-<Checklist>
-  <Check>Always verify webhook signatures before processing</Check>
-  <Check>Use HTTPS for your webhook endpoint</Check>
-  <Check>Store webhook token securely (environment variables)</Check>
-  <Check>Implement rate limiting on your webhook endpoint</Check>
-  <Check>Log all webhook attempts with timestamps</Check>
-  <Check>Validate webhook payload structure</Check>
-  <Check>Use timing-safe comparison functions for signature verification</Check>
-  <Check>Implement idempotency to handle duplicate webhooks</Check>
-</Checklist>
+- Always verify webhook signatures before processing
+- Use HTTPS for your webhook endpoint
+- Store webhook token securely (environment variables)
+- Implement rate limiting on your webhook endpoint
+- Log all webhook attempts with timestamps
+- Validate webhook payload structure
+- Use timing-safe comparison functions for signature verification
+- Implement idempotency to handle duplicate webhooks
 
 ## Need Help?
 
 If you're having trouble with webhook integration:
 
-- Check the [Webhook Logs](https://dash.payviox.com/webhooks) in your dashboard
+- Check the deliveries under [Developers > Operations](https://dash.payviox.com/developers?section=operations) in your dashboard
 - Review your server logs for errors
 - Contact [support@payviox.com](mailto:support@payviox.com) for assistance
 

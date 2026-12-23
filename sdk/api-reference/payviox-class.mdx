@@ -15,10 +15,10 @@ The Payviox class is the main entry point for the Payviox SDK. It provides metho
 Creates a new instance of the Payviox SDK.
 
 ```javascript
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 // With a custom checkout domain
-const payviox = new Payviox('your_api_token', {
+const payvioxOnMyDomain = new Payviox('pk_live_your_key', {
   checkoutUrl: 'https://pay.yourstore.com'
 });
 ```
@@ -31,7 +31,7 @@ The SDK takes your **public key** (`pk_`), which is designed to run in the brows
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `token` | `string` | ✅ Required | Your Payviox API token. Obtain this from your dashboard at [dash.payviox.com](https://dash.payviox.com). Use test tokens (`pk_test_...`) for development and live tokens (`pk_live_...`) for production. |
+| `token` | `string` | ✅ Required | Your public key (`pk_live_...`), from **Developers** > **API keys** in the [dashboard](https://dash.payviox.com). There are no test keys: see [Test your integration](/guides/testing). |
 | `options` | `object` | Optional | SDK options, see below. |
 
 ### Options
@@ -46,34 +46,16 @@ The SDK takes your **public key** (`pk_`), which is designed to run in the brows
 
 ## Examples
 
-<CodeGroup>
-```javascript JavaScript
-const payviox = new Payviox('pk_test_abc123...');
+The `Payviox` class is global once the [script is loaded](/sdk/installation). There is no npm package to import it from.
 
-// Now you can use the SDK methods
-await payviox.createSession({...});
-```
+```html
+<script src="https://sdk.payviox.com/payviox.js"></script>
+<script>
+  const payviox = new Payviox('pk_live_your_key');
 
-```typescript TypeScript
-import Payviox from '@payviox/sdk';
-
-const payviox: Payviox = new Payviox('pk_test_abc123...');
-
-// Now you can use the SDK methods
-await payviox.createSession({...});
-```
-</CodeGroup>
-
-## Environment-specific tokens
-
-It's recommended to use different tokens for different environments:
-
-```javascript
-const token = process.env.NODE_ENV === 'production'
-  ? process.env.PAYVIOX_LIVE_TOKEN
-  : process.env.PAYVIOX_TEST_TOKEN;
-
-const payviox = new Payviox(token);
+  // Open a session created by your backend
+  payviox.openSession(sessionId);
+</script>
 ```
 
 ## Available methods
@@ -91,10 +73,11 @@ Once instantiated, the Payviox class provides the following methods:
 
 ```javascript
 // 1. Initialize the SDK
-const payviox = new Payviox('pk_test_abc123...');
+const payviox = new Payviox('pk_live_your_key');
 
-// 2. Get available payment methods
-const methods = await payviox.getPaymentsMethods();
+// 2. Get available payment methods: an object keyed by payment method ID
+const methods = await payviox.getPaymentsMethods({ countries: 'US' });
+const paymentMethodId = 'stripe_credit' in methods ? 'stripe_credit' : undefined; // undefined: the customer chooses
 
 // 3. Create a payment session
 await payviox.createSession({
@@ -102,7 +85,7 @@ await payviox.createSession({
   currency: 'USD',
   customer: 'user@example.com',
   description: 'Order payment',
-  paymentMethodId: methods[0].id,
+  paymentMethodId,
   order_id: 'order_' + Date.now(),
   items: [
     { name: 'Product', quantity: 1, price: 5000 }
@@ -116,7 +99,7 @@ await payviox.createSession({
 
 <CardGroup cols={2}>
 <Card title="Installation" icon="download" href="/sdk/installation">
-Install the Payviox SDK
+Load the Payviox SDK
 </Card>
 
 <Card title="Quickstart" icon="rocket" href="/sdk/quickstart">

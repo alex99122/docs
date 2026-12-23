@@ -1,13 +1,13 @@
 ---
 title: 'Get Payment Methods'
 api: 'GET https://api.payviox.com/payments/methods'
-description: 'Retrieve available payment methods for your business'
+description: 'List the payment methods active on your account. Returns an object keyed by payment method ID (not an array), each with name, image, countries, currencies and fees. Filter with countries and currencies, get the exact fees with amount'
 authMethod: 'bearer'
 ---
 
 ## Overview
 
-Returns a list of all available payment methods configured for your business, filtered by country and currency restrictions.
+Returns the payment methods active on your account, filtered by country and currency. The key of each entry is the ID to pass as `paymentMethodId` when you [create a session](/api/endpoints/create-session).
 
 <Note>
   This endpoint returns only active payment methods that match the specified filters.
@@ -42,9 +42,11 @@ Authorization: Bearer YOUR_API_KEY
 <ParamField query="currencies" type="string">
   Comma-separated list of three-letter ISO currency codes to filter payment methods.
   
-  **Example:** `USD,EUR,GBP`
+  **Example:** `USD`
   
   **Maximum:** 200 currencies
+
+  Sessions are always in USD: pass `USD`, or leave this out. This parameter only filters the list, it doesn't change the currency your customer is charged in.
 </ParamField>
 
 <ParamField query="is_company" type="boolean">
@@ -55,7 +57,7 @@ Authorization: Bearer YOUR_API_KEY
 
 ## Response
 
-Returns an object where each key is a payment method ID and the value contains the payment method details.
+Returns an **object**, not an array: each key is a payment method ID and each value contains the details of the method. The ID isn't repeated inside the value. Methods are sorted by popularity.
 
 <ResponseField name="[payment_method_id]" type="object">
   <Expandable title="Payment Method Object">
@@ -72,7 +74,7 @@ Returns an object where each key is a payment method ID and the value contains t
     </ResponseField>
     
     <ResponseField name="currencies" type="array">
-      Array of currency codes supported by this payment method. If null or empty, all currencies are supported.
+      Array of currency codes used by the `currencies` filter. If null or empty, the method matches any currency.
     </ResponseField>
     
     <ResponseField name="fees" type="object">
@@ -120,7 +122,11 @@ const response = await fetch(
 );
 
 const paymentMethods = await response.json();
-console.log(paymentMethods);
+
+// The response is an object keyed by payment method ID
+for (const [id, method] of Object.entries(paymentMethods)) {
+  console.log(id, method.name, method.fees); // "stripe_credit" "Credit Card" {...}
+}
 ```
 
 ```python Python
@@ -220,44 +226,34 @@ func main() {
 ```json Success (200)
 {
   "stripe_credit": {
-    "countries": null,
-    "currencies": null,
+    "countries": ["US", "GB", "FR"],
+    "currencies": ["USD"],
     "fees": {
       "static_fees": 30,
       "percent_fees": 290
     },
-    "name": "Credit Card (Stripe)",
-    "image": "https://cdn.payviox.com/images/stripe.png"
+    "name": "Credit Card",
+    "image": "https://img.payviox.com/payment-method/creditcard.svg"
   },
-  "nicepay_pix": {
-    "countries": ["BR"],
-    "currencies": ["BRL", "USD"],
+  "paypal": {
+    "countries": null,
+    "currencies": ["USD", "EUR", "GBP"],
     "fees": {
-      "static_fees": 0,
-      "percent_fees": 150
+      "static_fees": 49,
+      "percent_fees": 349
     },
-    "name": "PIX (Nicepay)",
-    "image": "https://cdn.payviox.com/images/pix.png"
+    "name": "PayPal",
+    "image": "https://img.payviox.com/payment-method/paypal.svg"
   },
-  "zen_usdt": {
+  "uniwire_usdt_trc20": {
     "countries": null,
     "currencies": ["USD"],
     "fees": {
       "static_fees": 0,
       "percent_fees": 100
     },
-    "name": "USDT (Zen)",
-    "image": "https://cdn.payviox.com/images/usdt.png"
-  },
-  "cryptocom_btc": {
-    "countries": null,
-    "currencies": ["USD"],
-    "fees": {
-      "static_fees": 0,
-      "percent_fees": 100
-    },
-    "name": "Bitcoin (Crypto.com)",
-    "image": "https://cdn.payviox.com/images/bitcoin.png"
+    "name": "USDT - TRC20",
+    "image": "https://img.payviox.com/payment-method/usdt.svg"
   }
 }
 ```
@@ -271,7 +267,7 @@ func main() {
       "amount": 447
     },
     "name": "Card",
-    "image": "https://img.payviox.com/payment-method/card.svg"
+    "image": "https://img.payviox.com/payment-method/creditcard.svg"
   }
 }
 ```
@@ -321,6 +317,10 @@ Total ≈ ($100 + $0.30) / (1 − 0.029) = $103.30, so $3.30 of fees
 
 Add-on fees passed on to the customer (fraud screening, for example) come on top. To display the exact price, pass `amount`: `fees.amount` is the figure the payment page will charge.
 
+### Who Pays the Fees
+
+By default, the customer pays all the fees, on top of your `amount`. To pay a part of them yourself, open the method in the [dashboard](https://dash.payviox.com/providers) (**Providers** > the provider > the method) and move the **Fee distribution** slider.
+
 ### Company vs Individual Fees
 
 When `is_company=true`, some payment methods may have adjusted fee structures for business customers.
@@ -337,8 +337,8 @@ When `is_company=true`, some payment methods may have adjusted fee structures fo
   <Card title="Geographic Filtering" icon="globe">
     Show only payment methods available in customer's country
   </Card>
-  <Card title="Currency Support" icon="dollar-sign">
-    Filter methods based on your transaction currency
+  <Card title="Price Display" icon="dollar-sign">
+    Pass `amount` to show the exact price, fees included, for each method
   </Card>
 </CardGroup>
 
@@ -370,7 +370,7 @@ When `is_company=true`, some payment methods may have adjusted fee structures fo
 </Warning>
 
 <Tip>
-  **Show Relevant Methods:** Always filter by the customer's country and your transaction currency to show only relevant payment options.
+  **Show Relevant Methods:** Always filter by the customer's country to show only relevant payment options.
 </Tip>
 
 <Tip>
@@ -390,7 +390,7 @@ When `is_company=true`, some payment methods may have adjusted fee structures fo
   <Card
     title="Configure Methods"
     icon="gear"
-    href="https://dash.payviox.com/payments"
+    href="https://dash.payviox.com/providers"
   >
     Enable or configure payment methods in your dashboard
   </Card>

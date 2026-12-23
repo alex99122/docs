@@ -1,6 +1,6 @@
 ---
 title: "Iframe integration"
-description: "Embed the Payviox payment form directly in your page using an iframe. Requires domain whitelisting. Configure width, height, border, transparency via iframeConfig. Handles payviox:redirect and payviox:close postMessage events for provider redirects and iframe dismissal. Includes standalone integration example without SDK. Works with a custom checkout domain (https://pay.yourstore.com/{session_id}, checkoutUrl option)."
+description: "Embed the Payviox payment form directly in your page using an iframe, from any domain. Configure width, height, border, transparency via iframeConfig. Handles payviox:redirect and payviox:close postMessage events for provider redirects and iframe dismissal. Includes standalone integration example without SDK. Works with a custom checkout domain (https://pay.yourstore.com/{session_id}, checkoutUrl option)."
 icon: "window"
 ---
 
@@ -8,9 +8,9 @@ icon: "window"
 
 Iframe mode allows you to embed the Payviox payment flow directly into your website, providing a seamless user experience without redirecting customers away from your page.
 
-<Warning>
-**Domain whitelisting required**: Your domain must be whitelisted in your Payviox dashboard settings to use iframe mode.
-</Warning>
+<Note>
+Iframe mode works from any domain: there's nothing to declare in the dashboard.
+</Note>
 
 ## How it works
 
@@ -28,7 +28,7 @@ Customer interacts with the payment form inside the iframe without leaving your 
 </Step> 
 
 <Step title="Handle completion">
-Listen for completion events via postMessage API to handle successful payments.
+When the payment succeeds, the customer is sent to your Success URL. Fulfill the order when your server receives the [webhook](/webhooks/integration).
 </Step>
 </Steps>
 
@@ -55,7 +55,7 @@ payviox.openIframe(session_id, {
 The SDK creates the session itself; it only needs a target container:
 
 ```javascript
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 // Create session with iframe mode
 await payviox.createSession({
@@ -189,7 +189,7 @@ Always validate `event.origin` against the checkout origin before acting on any 
 
 ## Custom checkout domain
 
-If you serve the checkout from your own subdomain (for example `pay.yourstore.com`), load the iframe from `https://pay.yourstore.com/{session_id}`. In a standalone integration, check `event.origin` against `https://pay.yourstore.com` instead of `https://secure.payviox.com`. With the SDK, pass `checkoutUrl: 'https://pay.yourstore.com'` to `new Payviox()`: it handles both for you. Domain whitelisting still applies to the site that embeds the iframe. If your site sends a Content-Security-Policy, add your subdomain to `frame-src`.
+If you serve the checkout from your own subdomain (for example `pay.yourstore.com`), load the iframe from `https://pay.yourstore.com/{session_id}`. In a standalone integration, check `event.origin` against `https://pay.yourstore.com` instead of `https://secure.payviox.com`. With the SDK, pass `checkoutUrl: 'https://pay.yourstore.com'` to `new Payviox()`: it handles both for you. If your site sends a Content-Security-Policy, add your subdomain to `frame-src`.
 
 See [Custom checkout domain](/guides/custom-checkout-domain) for setup.
 
@@ -198,9 +198,9 @@ See [Custom checkout domain](/guides/custom-checkout-domain) for setup.
 <AccordionGroup>
 <Accordion title="Iframe not displaying">
 **Possible causes:**
-- Domain not whitelisted
 - Invalid iframe target element
-- Content Security Policy blocking iframe
+- Your site's Content Security Policy blocks the iframe
+- The browser or an extension blocks the payment page
 
 **Solution:**
 ```javascript
@@ -257,19 +257,19 @@ await payviox.createSession(params, iframeConfig);
 ## Next steps
 
 <CardGroup cols={2}>
-<Card title="Error handling" icon="triangle-exclamation" href="/sdk/error-handling">
+<Card title="Error handling" icon="triangle-exclamation" href="/sdk/api-reference/create-session#error-handling">
 Handle payment errors gracefully
 </Card>
 
-<Card title="Payment methods" icon="credit-card" href="/sdk/payment-methods">
+<Card title="Payment methods" icon="credit-card" href="/sdk/api-reference/payment-methods">
 Discover available payment options
 </Card>
 
-<Card title="Testing" icon="flask" href="/sdk/testing">
+<Card title="Testing" icon="flask" href="/guides/testing">
 Test iframe integration
 </Card>
 
-<Card title="Webhooks" icon="webhook" href="/sdk/webhooks">
+<Card title="Webhooks" icon="webhook" href="/webhooks/integration">
 Process server-side events
 </Card>
 </CardGroup>

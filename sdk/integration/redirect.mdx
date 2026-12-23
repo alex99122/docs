@@ -1,6 +1,6 @@
 ---
 title: "Redirect integration"
-description: "Simplest SDK integration. Call createSession() with redirect:true to send customers to the Payviox-hosted payment page. Full PCI compliance, no backend needed"
+description: "Simplest SDK integration. Call createSession() with redirect:true to send customers to the Payviox-hosted payment page. Lists session parameters (USD only), redirect options and the return to your Success URL with session_id. No backend needed"
 icon: "arrow-up-right-from-square"
 ---
 
@@ -31,7 +31,7 @@ Customer enters their payment information on the Payviox-hosted page.
 </Step>
 
 <Step title="Return to your site">
-After payment, customer is redirected back to your specified URL with the payment result.
+After payment, the customer is redirected to the **Success URL** set in your dashboard (**Developers** > **API keys** > **URL configuration**), with `session_id` added to it. The payment result comes from the [webhook](/webhooks/integration), not from this redirect.
 </Step>
 </Steps>
 
@@ -40,7 +40,7 @@ After payment, customer is redirected back to your specified URL with the paymen
 ### Example with automatic redirect
 
 ```javascript payment.js
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 async function processPayment() {
   try {
@@ -79,12 +79,12 @@ The `createSession()` method accepts two parameter objects:
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `amount` | `number` | ✅ Required | Payment amount in the smallest currency unit (cents for USD). Example: `5000` = $50.00. Minimum is typically 100 ($1.00). |
-| `currency` | `string` | ✅ Required | Three-letter ISO currency code. Example: `'USD'`, `'EUR'`, `'GBP'` |
+| `amount` | `number` | ✅ Required | Payment amount in US dollar cents. Example: `5000` = $50.00. Minimum `100` ($1.00), maximum `100000000` ($1,000,000.00). |
+| `currency` | `string` | ✅ Required | Always `'USD'`. The customer is charged in US dollars whatever you send: `5000` with `'EUR'` charges $50.00, not €50.00. |
 | `customer` | `string` | ✅ Required | Customer identifier. Can be an email, customer ID, or any unique identifier. Example: `'customer_abc123'` or `'user@example.com'` |
-| `description` | `string` | ✅ Required | Human-readable description of the payment. Example: `'Premium subscription - Monthly'` |
+| `description` | `string` | Recommended | Human-readable description of the payment. Example: `'Premium subscription - Monthly'` |
 | `paymentMethodId` | `string` | Optional | Forces a specific payment method. Use `'stripe_credit'` for card payments, or omit it to let the customer choose on the payment page. Get available methods with `getPaymentsMethods()`. |
-| `order_id` | `string` | ✅ Required | Unique identifier for this order. Must be unique across all your transactions. Example: `'order_2024_001'` or `'order_' + Date.now()` |
+| `order_id` | `string` | ✅ Required | Your identifier for this order, sent back in every webhook. Use one value per order: the API doesn't reject duplicates. Example: `'order_2024_001'` or `'order_' + Date.now()` |
 | `items` | `array` | ✅ Required | Array of items being purchased. Each item must contain: `name` (string), `quantity` (number), `price` (number in cents). |
 
 ### Integration options (PayvioxParameters)
@@ -103,16 +103,14 @@ Each item in the `items` array must have:
 |----------|------|----------|-------------|
 | `name` | `string` | ✅ Required | Name or description of the item |
 | `quantity` | `number` | ✅ Required | Quantity being purchased. Must be a positive integer. |
-| `price` | `number` | ✅ Required | Unit price in the smallest currency unit (cents). |
+| `price` | `number` | ✅ Required | Unit price in US dollar cents. The items (`price` × `quantity`) must add up to `amount`. |
 
 ### Return value
 
-The `createSession()` method returns a Promise that resolves to:
-- `void` when using `redirect: true` (page redirects before returning)
-- `string` (session ID) in all other cases
+The `createSession()` method returns a Promise that resolves to the session ID (`string`). With `redirect: true`, the browser is already leaving the page at that point: don't rely on the code that follows.
 
 ```javascript
-// With redirect - returns void (page redirects immediately)
+// With redirect - the page is leaving
 await payviox.createSession(params, { redirect: true });
 
 // Without redirect - returns session ID
@@ -162,11 +160,11 @@ async function createSessionWithRetry(params, maxRetries = 3) {
 Embed payments in your page
 </Card>
 
-<Card title="Error handling" icon="triangle-exclamation" href="/sdk/error-handling">
+<Card title="Error handling" icon="triangle-exclamation" href="/sdk/api-reference/create-session#error-handling">
 Handle errors gracefully
 </Card>
 
-<Card title="Testing" icon="flask" href="/sdk/testing">
+<Card title="Testing" icon="flask" href="/guides/testing">
 Test your integration
 </Card>
 </CardGroup>

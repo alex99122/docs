@@ -130,7 +130,7 @@ Subscriptions follow the [recommended integration](/quickstart/integration-metho
           email: req.user.email,
           order_id: `sub_${req.user.id}_${Date.now()}`, // renewals: `${order_id}-2`, `-3`…
           description: plan.name,
-          ip: req.ip,
+          ip: customerIp, // the customer's own address: see POST /session
           metadata: { user_id: req.user.id, plan: req.body.plan },
           subscription: { interval: plan.interval, interval_count: plan.interval_count },
           items: [{ name: plan.name, quantity: 1, price: plan.price }],
@@ -244,7 +244,7 @@ switch (data.type) {
 }
 ```
 
-- **Idempotency**: deduplicate on `order_id` + `type`, as for one-time payments. Each cycle has its own `order_id` (`order_12345`, `order_12345-2`, …), so renewals never collide.
+- **Idempotency**: deduplicate on `metadata.integration_session_id` + `type`, as for one-time payments. Each cycle has its own session and its own `order_id` (`order_12345`, `order_12345-2`, …), so renewals never collide.
 - **Fraud review**: the first payment can be `pending_review` before `succeeded` — don't give access yet. Renewals aren't reviewed: they arrive directly as `succeeded`.
 - **Failed renewals**: you get one `subscription_payment_failed` per cycle, even if Stripe retries several times. Its `subscription.current_period_end` is the end of the period that wasn't paid — don't extend access from it. If a retry succeeds, you receive `succeeded` with the same `order_id`. The retry schedule, and what happens when all retries fail, are set in your Stripe Billing settings (failed payments / revenue recovery): we recommend canceling the subscription, so you receive `subscription_canceled`. If Stripe leaves it unpaid instead, it stays `past_due` in Payviox and no further event is sent.
 - **`authentication_required`**: the bank wants the customer to approve the renewal (3D Secure), which Stripe retries alone can't solve. Payviox doesn't contact the customer: enable Stripe's emails with a hosted confirmation link for payments that require 3D Secure in your Stripe Billing settings, or ask the customer to subscribe again.
@@ -319,6 +319,8 @@ curl -X POST https://api.payviox.com/subscriptions/psub_8fKx2LmQp4ZrT7vW1nYc3aBd
 - **Fraud screening applies to the signup payment only**, not to renewals.
 
 ## Test your integration
+
+There are no `pk_test_` or `sk_test_` keys on Payviox: the test happens on the Stripe side. See [Test your integration](/guides/testing) for the setup.
 
 1. Connect Stripe in Payviox with your Stripe **test-mode** keys and test-mode webhook signing secret, and enable the five events on the **test-mode** endpoint.
 2. Create a subscription session with `{ "interval": "day", "interval_count": 1 }` so the first renewal happens one day later.

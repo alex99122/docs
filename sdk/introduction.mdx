@@ -35,8 +35,8 @@ Built-in error handling with detailed error messages for debugging.
 ## Quick example
 
 ```javascript example.js
-// Initialize the SDK with your API token
-const payviox = new Payviox('your_api_token');
+// Initialize the SDK with your public key
+const payviox = new Payviox('pk_live_your_key');
 
 // Create a payment session
 const sessionId = await payviox.createSession({
@@ -72,15 +72,15 @@ Redirect mode is recommended for quick integrations and provides the highest lev
 
 Embed the payment flow directly into your website using an iframe. This provides a more seamless user experience while maintaining security.
 
-<Warning>
-When using iframe mode, ensure your domain is whitelisted in your Payviox dashboard settings.
-</Warning>
+<Note>
+Iframe mode works from any domain: there's nothing to declare in the dashboard. Payment methods hosted by a provider, such as PayPal, still open in the full page.
+</Note>
 
 ## Get started
 
 <CardGroup cols={2}>
 <Card title="Installation" icon="download" href="/sdk/installation">
-Install the SDK in your project
+Load the SDK with a script tag
 </Card>
 
 <Card title="Quickstart guide" icon="rocket" href="/sdk/quickstart">

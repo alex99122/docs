@@ -1,0 +1,110 @@
+---
+title: 'Refunds'
+description: 'How to refund a Payviox payment: there is no refund endpoint, you refund from the dashboard of the payment provider (Stripe, PayPal, WHOP, Payssion, crypto…). Lists which providers send the refunded webhook, which declined payments are refunded automatically and which ones you must refund yourself'
+icon: 'rotate-left'
+---
+
+## Overview
+
+Payviox charges the customer on **your own account** at the payment provider: the money is there, so refunds are made there too. **The Payviox API and dashboard have no refund action.**
+
+1. Find the payment and its provider.
+2. Refund it from the provider's dashboard.
+3. Update the order on your side, by yourself or from the `refunded` webhook when the provider reports refunds.
+
+<Warning>
+  Don't wait for a `refunded` webhook in every case. A refund made in the **Stripe** or **PayPal** dashboard isn't reported by Payviox: see [the list](#how-you-find-out-a-payment-was-refunded).
+</Warning>
+
+## Refund a payment
+
+<Steps>
+  <Step title="Find the payment">
+    Open it under [Transactions](https://dash.payviox.com/transactions) in the Payviox dashboard, or call [`GET /payment/{session_id}`](/api/endpoints/get-payment-details) with your secret key. Both give the provider and the amount the customer paid.
+  </Step>
+  <Step title="Open it in the provider's dashboard">
+    Use the reference from the table below. For a provider that isn't listed, search by date, amount or customer email.
+  </Step>
+  <Step title="Refund it there">
+    To give everything back, refund the full amount the customer paid. It includes the fees charged to the customer, so it can be higher than your price: it's `amount` in `GET /payment/{session_id}`, while `net_amount` is your price.
+  </Step>
+  <Step title="Update your order">
+    Mark the order as refunded in your system and revoke what you delivered.
+  </Step>
+</Steps>
+
+| Provider | Where to refund | How to find the payment |
+|---|---|---|
+| Stripe | [Payments](https://dashboard.stripe.com/payments) in the Stripe dashboard | `stripe_payment_intent` (`pi_...`) from `GET /payment/{session_id}` |
+| PayPal | [Activity](https://www.paypal.com/activities) in your PayPal business account | The custom ID of the transaction is the Payviox `session_id` |
+| WHOP | Payments in your WHOP dashboard | Date, amount and customer email |
+| Payssion, Zen, Skrill, PayHot and other local methods | The merchant panel of the provider, or its support | Date, amount and customer email |
+| Crypto (Uniwire, MixPay, Pallapay…) | A new transfer from your wallet or provider account | Date and amount. Ask the customer for an address: never send to the address the payment came from, it can belong to an exchange |
+
+Some local methods, vouchers and bank transfers can't be refunded by the provider. Pay the customer back another way, for example by allocating the amount with the [Payout API](/api/payout/introduction): the customer then withdraws it to PayPal or in crypto.
+
+<Note>
+  Refunding a payment doesn't change the Payviox fees of that payment.
+</Note>
+
+## How you find out a payment was refunded
+
+`refunded` is an opt-in event: select it under **Developers** > **Webhooks**. Payviox sends it when the **provider** notifies Payviox of a refund, which depends on the provider:
+
+| Provider | `refunded` webhook after a refund made at the provider |
+|---|---|
+| WHOP, PayPlug, Unlimit, Paymennt, Coinflow, Centrobill, Oceanpayment, Morune | ✅ For a full refund. Nothing is sent for a partial refund |
+| PayHot, NOWPayments, Ecommpay, Fride | ✅ When the provider marks the payment as refunded |
+| **Stripe**, **PayPal** | ❌ Never sent |
+| Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider | ❌ Never sent |
+
+The webhook has the same payload as the original `succeeded`, with `"type": "refunded"`. `amount` is the original amount, not the refunded one, and the reason isn't included. The status of the payment in `GET /payment/{session_id}` becomes `refunded` at the same time.
+
+For the providers marked ❌, the payment stays `succeeded` in Payviox after the refund. **Update the order yourself when you make the refund.** If other people refund from the provider's dashboard, use the provider's own notifications, such as the Stripe [`charge.refunded`](https://docs.stripe.com/api/events/types#event_types-charge.refunded) event on an endpoint of your own.
+
+<Note>
+  Refunding a [subscription](/guides/subscriptions) payment in Stripe doesn't stop the next charges. Cancel the subscription too, [with the API](/api/endpoints/cancel-subscription) or from the dashboard.
+</Note>
+
+## Declined payments
+
+A `declined` webhook means that fraud prevention refused the payment, right away or after a review. Whether the customer still has to be refunded depends on the payment method:
+
+| Payment method | What happens to the money | What you do |
+|---|---|---|
+| Stripe **card, Apple Pay, Google Pay, Link** | The authorization is canceled, nothing is charged | Nothing. The customer can see a pending line for a few days |
+| **WHOP** | The authorization is canceled, or the payment is refunded automatically if it was already charged | Nothing |
+| Stripe **local methods** (iDEAL, Bancontact, BLIK, MB WAY…) | The customer was charged. Nothing is refunded automatically | **Refund it in Stripe** |
+| **Every other provider** (PayPal, Payssion, PayHot, crypto…) | The customer was charged. Nothing is refunded automatically | **Refund it at the provider** |
+
+So a `declined` handler does two things: never fulfill the order, and flag it for a refund unless the payment was made with WHOP or one of the four Stripe methods above.
+
+```javascript Node.js
+const RELEASED_BY_STRIPE = ['credit', 'apple_pay', 'google_pay', 'link'];
+
+function mustRefundDeclined(event) {
+  if (event.provider === 'whop') return false;
+  if (event.provider === 'stripe') return !RELEASED_BY_STRIPE.includes(event.payment_method);
+  return true;
+}
+
+if (event.type === 'declined') {
+  await cancelOrder(event.order_id);
+  if (mustRefundDeclined(event)) await flagForManualRefund(event);
+}
+```
+
+<Tip>
+  Not sure for a given payment? Open it in the provider's dashboard: a canceled or refunded payment needs nothing, a successful one must be refunded.
+</Tip>
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Webhook Integration" icon="webhook" href="/webhooks/integration">
+    Every event and the signature verification
+  </Card>
+  <Card title="Get Payment Details" icon="receipt" href="/api/endpoints/get-payment-details">
+    Read the status, provider and amounts of a payment
+  </Card>
+</CardGroup>

@@ -16,7 +16,7 @@ Webhooks are **essential** for confirming payments. They provide real-time notif
 
 <Steps>
 <Step title="Configure your webhook URL">
-Set up your webhook endpoint URL in the [Payviox Dashboard](https://dash.payviox.com)
+Set up your webhook endpoint URL in the [Payviox Dashboard](https://dash.payviox.com), under **Developers** > **Webhooks**, and select the events you want
 </Step>
 
 <Step title="Payviox sends a POST request">
@@ -48,7 +48,7 @@ Respond with HTTP 200 status to acknowledge receipt of the webhook
   "currency": "USD",
   "fees": 350,
   "metadata": {
-    "integration_session_id": "sess_abc123xyz"
+    "integration_session_id": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
   },
   "type": "succeeded",
   "provider": "stripe",
@@ -69,7 +69,7 @@ Respond with HTTP 200 status to acknowledge receipt of the webhook
 ```
 
 <Tip>
-The `type` field indicates the event type: `succeeded`, `pending_review`, `declined`, `refunded`, `expired`, `incomplete`, and for [subscriptions](/guides/subscriptions) `subscription_payment_failed` and `subscription_canceled`. Subscription payments also carry a `subscription` block, and each renewal arrives as a new `succeeded` with `order_id` `{order_id}-{cycle}`. The `fees` field indicates total fees in the smallest currency unit - customer pays `amount + fees = total`. On `incomplete` events, an `amount_remaining` field indicates how much is still due.
+The `type` field indicates the event type: `succeeded`, `pending_review`, `declined`, `refunded`, `expired`, `incomplete`, and for [subscriptions](/guides/subscriptions) `subscription_payment_failed` and `subscription_canceled`. Subscription payments also carry a `subscription` block, and each renewal arrives as a new `succeeded` with `order_id` `{order_id}-{cycle}`. The `fees` field indicates total fees in cents - customer pays `amount + fees = total`. On `incomplete` events, an `amount_remaining` field indicates how much is still due.
 </Tip>
 
 <Info>
@@ -84,8 +84,8 @@ Payviox sends different webhook events based on the payment lifecycle:
 |-------|-------------|-----------------|
 | `succeeded` | Payment completed successfully | ✅ Fulfill order |
 | `pending_review` | Payment flagged for fraud review | ⏳ Wait for final decision |
-| `declined` | Payment declined by fraud prevention (auto-refunded) | ❌ Do NOT fulfill |
-| `refunded` | Refund processed for a transaction | 📦 Handle return/cancellation |
+| `declined` | Payment declined by fraud prevention. Refunded automatically with [some providers only](/guides/refunds#declined-payments) | ❌ Do NOT fulfill, and check if you must refund |
+| `refunded` | Full refund made at the provider, for [the providers that report it](/guides/refunds#how-you-find-out-a-payment-was-refunded) (opt-in event) | 📦 Handle return/cancellation |
 | `expired` | Payment session expired without completion | 🕐 Clean up pending order |
 | `incomplete` | Crypto payment underpaid — includes `amount_remaining` (opt-in event) | ⏳ Do NOT fulfill — wait for `succeeded` |
 | `subscription_payment_failed` | A subscription renewal charge failed — includes `failure_reason` (opt-in event) | 🔁 Stripe retries; notify the customer |
@@ -100,8 +100,8 @@ Payviox sends different webhook events based on the payment lifecycle:
 <AccordionGroup>
 <Accordion title="1. Session Creation (Your Application)">
 Your application creates a payment session by calling Payviox with:
-- **Amount** (in smallest currency unit, e.g., cents)
-- **Currency** (USD, EUR, GBP, etc.)
+- **Amount** (in US dollar cents)
+- **Currency** (always `USD`)
 - **Order details** (customer ID, order ID, items)
 - **Payment method** (card, crypto, bank transfer, etc.)
 
@@ -127,7 +127,7 @@ Immediately after payment processing:
 <Accordion title="4. Customer Redirect (Back to Your Site)">
 After payment:
 - Customer is redirected back to your website
-- URL includes session ID as parameter
+- The URL is your **Success URL** from the dashboard, with `session_id` added
 - You can show a confirmation page
 - **Note:** Always rely on webhooks, not just redirects
 </Accordion>
