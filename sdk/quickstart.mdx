@@ -40,8 +40,8 @@ Create a basic HTML page with a payment button:
 Create a `payment.js` file and initialize the Payviox SDK:
 
 ```javascript payment.js
-// Initialize the SDK with your API token
-const payviox = new Payviox('your_api_token');
+// Initialize the SDK with your public key
+const payviox = new Payviox('pk_live_your_key');
 
 async function initiatePayment() {
   try {
@@ -78,7 +78,7 @@ When you click the "Pay Now" button, you'll be redirected to the secure Payviox 
 
 ## Step 3: Handle payment completion
 
-After the customer completes payment, they'll be redirected back to your site. Set up a success page:
+After the customer completes payment, they're redirected to the **Success URL** you set in the dashboard, under **Developers** > **API keys** > **URL configuration**. Payviox adds `session_id` to it. Set up a success page:
 
 ```javascript success.js
 // Extract session ID from URL
@@ -86,23 +86,23 @@ const urlParams = new URLSearchParams(window.location.search);
 const sessionId = urlParams.get('session_id');
 
 if (sessionId) {
-  console.log('Payment completed for session:', sessionId);
-  
-  // Send confirmation to your server
-  fetch('/api/payment-confirmation', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId })
-  });
+  // Show the order. Its status comes from YOUR server, updated by the Payviox webhook
+  fetch('/api/orders/by-session/' + encodeURIComponent(sessionId))
+    .then((r) => r.json())
+    .then((order) => showOrder(order));
 }
 ```
+
+<Warning>
+Reaching the success page doesn't prove the payment: anyone can open this URL. Fulfill the order when your server receives the `succeeded` [webhook](/webhooks/integration).
+</Warning>
 
 ## Complete example
 
 Here's the full working example:
 
 ```javascript payment.js
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 async function initiatePayment() {
   try {
@@ -132,39 +132,26 @@ async function initiatePayment() {
 
 ## Testing your integration
 
-<Steps>
-<Step title="Use test credentials">
-Use your test API token to avoid real charges:
-```javascript
-const payviox = new Payviox('pk_test_xxxxxxxxxxxxx');
-```
-</Step>
-
-<Step title="Test card numbers">
-Use these test card numbers in the payment form:
+There are no test keys (`pk_test_`): you keep your `pk_live_` key and connect your **Stripe test-mode keys** in the Payviox dashboard. You can then pay with these cards, any future expiry date and any CVC:
 
 | Card Number | Result |
 |------------|---------|
 | 4242 4242 4242 4242 | Success |
 | 4000 0000 0000 0002 | Card declined |
-| 4000 0000 0000 0341 | Insufficient funds |
-</Step>
+| 4000 0000 0000 9995 | Insufficient funds |
 
-<Step title="Monitor in dashboard">
-View test transactions in your [Payviox dashboard](https://dash.payviox.com/payments).
-</Step>
-</Steps>
+Follow [Test your integration](/guides/testing) for the full setup, and find your test payments under [Transactions](https://dash.payviox.com/transactions) in the dashboard.
 
 ## Common issues
 
 <AccordionGroup>
 <Accordion title="401 Unauthorized error">
-**Cause**: Invalid or missing API token.
+**Cause**: Invalid or missing public key, or a secret key used in the browser.
 
-**Solution**: Verify your API token in the dashboard and ensure it's correctly copied.
+**Solution**: Copy the public key again from **Developers** > **API keys**. If it was regenerated, the previous one no longer works.
 ```javascript
-// Verify that the token is correct
-const payviox = new Payviox('your_actual_token');
+// Verify that the key is correct
+const payviox = new Payviox('pk_live_your_actual_key');
 ```
 </Accordion>
 
@@ -175,9 +162,9 @@ const payviox = new Payviox('your_actual_token');
 </Accordion>
 
 <Accordion title="CORS errors">
-**Cause**: Domain not whitelisted in Payviox settings.
+**Cause**: The Payviox API accepts calls from any domain, so there's no origin to declare. The browser reports a CORS error when the response didn't come from Payviox: a request blocked by an ad blocker, a corporate network or an internet provider's security filter.
 
-**Solution**: Add your domain to the allowed origins in your dashboard settings.
+**Solution**: Try without extensions or on another network. If some of your customers can't reach Payviox, serve the checkout from your own subdomain with a [custom checkout domain](/guides/custom-checkout-domain).
 </Accordion>
 </AccordionGroup>
 
@@ -188,11 +175,11 @@ const payviox = new Payviox('your_actual_token');
 Embed payments directly in your page
 </Card>
 
-<Card title="Payment methods" icon="credit-card" href="/sdk/payment-methods">
+<Card title="Payment methods" icon="credit-card" href="/sdk/api-reference/payment-methods">
 Discover and filter payment options
 </Card>
 
-<Card title="Error handling" icon="triangle-exclamation" href="/sdk/error-handling">
+<Card title="Error handling" icon="triangle-exclamation" href="/sdk/api-reference/create-session#error-handling">
 Handle errors gracefully
 </Card>
 

@@ -1,14 +1,14 @@
 ---
 title: 'Payout API Introduction'
-description: 'Distribute funds to users and manage payout operations'
+description: 'Payout API overview: fund your payout balance in the dashboard, allocate USD to payout users by email with POST /payout/create, and let them withdraw in crypto (BTC, ETH, USDT) or PayPal with their hash'
 ---
 
 ## Welcome to Payviox Payout API
 
-The Payviox Payout API allows you to allocate funds to users, manage payout balances, and enable users to withdraw their allocated funds through various payout methods including gift cards, crypto, and more.
+The Payviox Payout API allows you to allocate funds to users by email, and lets them withdraw these funds in **crypto** or to a **PayPal** account. All amounts are in US dollars.
 
 <Note>
-  **Enable Payouts First:** Before using the Payout API, ensure payouts are enabled for your business in the dashboard settings.
+  **Enable Payouts First:** Activate at least one payout method under [Payout Methods](https://dash.payviox.com/payout/methods) in the dashboard. Without one, the API answers `403`.
 </Note>
 
 <CardGroup cols={2}>
@@ -27,18 +27,18 @@ The Payviox Payout API allows you to allocate funds to users, manage payout bala
     Create or add funds to a payout user
   </Card>
   <Card
-    title="Dashboard"
-    icon="chart-line"
-    href="https://dash.payviox.com"
+    title="Withdraw Funds"
+    icon="money-bill-transfer"
+    href="/api/payout/withdraw-funds"
   >
-    Monitor your payout balance and users
+    Let payout users withdraw in crypto or PayPal
   </Card>
   <Card
     title="Enable Payouts"
     icon="toggle-on"
-    href="https://dash.payviox.com/settings"
+    href="https://dash.payviox.com/payout/methods"
   >
-    Configure payout settings in your dashboard
+    Activate your payout methods in the dashboard
   </Card>
 </CardGroup>
 
@@ -46,7 +46,7 @@ The Payviox Payout API allows you to allocate funds to users, manage payout bala
 
 ### Business Payout Balance
 
-Each business has a dedicated `payout_balance` field that is separate from your main business balance. This balance is used exclusively for payout operations:
+Each business has a dedicated payout balance, separate from the main business balance. This balance is used exclusively for payout operations:
 
 - Funds are debited from your payout balance when you allocate funds to users
 - You must have sufficient payout balance before creating payout users
@@ -59,22 +59,22 @@ Payout users are identified by their email address and are unique per business:
 - **Email-based identification**: Each email address represents a unique payout user for your business
 - **Balance allocation**: Users have an allocated balance amount (stored in cents)
 - **Status**: Users can be `active` or `inactive`
-- **Hash**: Each user receives a unique secure hash for verification
+- **Hash**: The API returns a secure hash for each user, which gives access to the funds
 
 ### How It Works
 
 <Steps>
   <Step title="Fund Your Payout Balance">
-    Add funds to your business payout balance through the dashboard or API
+    Add funds under [Payout Balance](https://dash.payviox.com/payout/balance) in the dashboard. There's no API endpoint for it
   </Step>
   <Step title="Create Payout Users">
     Use the API to create payout users and allocate funds from your payout balance
   </Step>
   <Step title="Users Access Funds">
-    Users can access their allocated funds using the hash provided during creation
+    Store the returned hash on your server and use it to show each user their balance
   </Step>
   <Step title="Withdraw Funds">
-    Users can withdraw funds through various payout methods (gift cards, crypto, etc.)
+    Users withdraw in crypto or to a PayPal account, through [the withdrawal endpoints](/api/payout/withdraw-funds)
   </Step>
 </Steps>
 
@@ -87,10 +87,6 @@ Payout users are identified by their email address and are unique per business:
 
   <Accordion title="Refund Processing">
     Process refunds by allocating funds to user payout accounts instead of processing traditional refunds. Users can then choose how to withdraw their funds.
-  </Accordion>
-
-  <Accordion title="Gift Card Distribution">
-    Allocate funds to users who can then purchase gift cards from various providers through the payout system.
   </Accordion>
 
   <Accordion title="Crypto Payouts">
@@ -110,7 +106,7 @@ https://api.payviox.com
 
 The Payout API uses two types of authentication:
 
-1. **API Key Authentication** (Bearer Token): Used for creating payout users and managing balances
+1. **API Key Authentication** (Bearer Token): Your secret key (`sk_live_...`), used for creating payout users and reading your balance
 2. **Hash Authentication**: Used by payout users to access their funds and make withdrawals
 
 See the [Authentication guide](/api/payout/authentication) for detailed information.
@@ -136,13 +132,13 @@ See the [Authentication guide](/api/payout/authentication) for detailed informat
 
 <Steps>
   <Step title="Enable Payouts">
-    Go to your dashboard settings and enable payouts for your business
+    Activate at least one payout method under [Payout Methods](https://dash.payviox.com/payout/methods)
   </Step>
   <Step title="Fund Your Balance">
-    Add funds to your business payout balance
+    Add funds under [Payout Balance](https://dash.payviox.com/payout/balance)
   </Step>
   <Step title="Get Your API Key">
-    Retrieve your API key from the Developer section in your dashboard
+    Generate your secret key under **Developers** > **API keys** in your dashboard
   </Step>
   <Step title="Create Your First User">
     Use the Create Payout User endpoint to allocate funds to a user

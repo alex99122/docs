@@ -1,6 +1,6 @@
 ---
 title: "Security & Best Practices"
-description: "Learn security best practices for payment integration"
+description: "Security checklist for a Payviox integration: verify the HMAC-SHA256 webhook signature, idempotency on integration_session_id + type, keep sk_ on the server, read SDK errors from error.message, pre-launch and production checklists"
 icon: "shield-check"
 ---
 
@@ -20,7 +20,7 @@ Always use HTTPS for your webhook endpoint to ensure data is encrypted in transi
 </Card>
 
 <Card title="Handle idempotency" icon="repeat">
-Be prepared to receive the same webhook multiple times. Use order_id and session_id to prevent duplicate processing.
+Be prepared to receive the same webhook multiple times. Use metadata.integration_session_id and type to prevent duplicate processing.
 </Card>
 
 <Card title="Respond quickly" icon="bolt">
@@ -66,22 +66,24 @@ This prevents timing attacks.
 Webhooks may be delivered more than once. Implement idempotency checks:
 
 ```php
-// Check if already processed
-$sessionId = $data['metadata']['integration_session_id'];
-$orderId = $data['order_id'];
+// One row per session and event: a repeated webhook finds it, a new event (refunded after succeeded) doesn't
+$event = WebhookEvent::firstOrCreate([
+    'session_id' => $data['metadata']['integration_session_id'],
+    'type'       => $data['type'],
+]);
 
-$existingPayment = Payment::where('session_id', $sessionId)
-                          ->where('order_id', $orderId)
-                          ->first();
-
-if ($existingPayment && $existingPayment->status === 'completed') {
+if (!$event->wasRecentlyCreated) {
     // Already processed - skip
     return response()->json(['status' => 'already_processed'], 200);
 }
 
-// Process the payment
+// Process the event
 // ...
 ```
+
+Use the session, not `order_id`: one order can have several sessions, for example when the customer tries again with another method. If a second session of the same order is paid, you receive a second `succeeded` with the same `order_id`: don't fulfill the order twice, and [refund](/guides/refunds) the extra payment.
+
+Events can also arrive out of order, because a failed delivery is retried up to 30 minutes later. Never let a late `pending_review` overwrite `succeeded`, `declined` or `refunded`.
 
 ## Asynchronous Processing
 
@@ -108,25 +110,19 @@ Responding quickly prevents webhook timeout and retry attempts.
 
 <AccordionGroup>
 <Accordion title="Use environment variables">
-Never hardcode API tokens in your code:
+Never hardcode your secret key in your code:
 
 ```javascript
 // ✅ Good
-const payviox = new Payviox(process.env.PAYVIOX_API_TOKEN);
+const headers = { Authorization: `Bearer ${process.env.PAYVIOX_SECRET_KEY}` };
 
 // ❌ Bad
-const payviox = new Payviox('pk_live_xxxxxxxxxxxxx');
+const badHeaders = { Authorization: 'Bearer sk_live_xxxxxxxxxxxxx' };
 ```
 </Accordion>
 
-<Accordion title="Separate test and production tokens">
-Use different tokens for different environments:
-
-```javascript
-const PAYVIOX_TOKEN = process.env.NODE_ENV === 'production'
-  ? process.env.PAYVIOX_LIVE_TOKEN
-  : process.env.PAYVIOX_TEST_TOKEN;
-```
+<Accordion title="There is one pair of keys, for tests and production">
+Payviox has no `pk_test_` or `sk_test_` keys: your `pk_live_` and `sk_live_` keys are used everywhere. A payment is a test when the provider is connected with its own test keys. See [Test your integration](/guides/testing).
 </Accordion>
 
 <Accordion title="Rotate tokens regularly">
@@ -160,10 +156,10 @@ async function initiatePayment() {
     // Log error for debugging
     console.error('Payment error:', error);
     
-    // Show user-friendly message
-    if (error.status === 401) {
+    // The SDK throws a plain Error: read error.message, there's no error.status
+    if (error.message.includes('Unauthorized')) {
       alert('Configuration error. Please contact support.');
-    } else if (error.status === 400) {
+    } else if (error.message.includes('Bad request')) {
       alert('Invalid payment details. Please check and try again.');
     } else {
       alert('Payment failed. Please try again later.');
@@ -194,33 +190,29 @@ Check your Payviox dashboard for payment trends and anomalies.
 
 ## Testing Checklist
 
-<Checklist>
-  <Check>Test with test API tokens before going live</Check>
-  <Check>Verify webhook signature validation works</Check>
-  <Check>Test idempotency handling (duplicate webhooks)</Check>
-  <Check>Test all payment states (success, decline, etc.)</Check>
-  <Check>Verify HTTPS is enabled on webhook endpoint</Check>
-  <Check>Test webhook retry mechanism</Check>
-  <Check>Verify error handling for network failures</Check>
-  <Check>Test with different payment methods</Check>
-  <Check>Check logging captures all events</Check>
-  <Check>Verify order fulfillment process works</Check>
-</Checklist>
+- Test with your Stripe test-mode keys before going live
+- Verify webhook signature validation works
+- Test idempotency handling (duplicate webhooks)
+- Test all payment states (success, decline, etc.)
+- Verify HTTPS is enabled on webhook endpoint
+- Test webhook retry mechanism
+- Verify error handling for network failures
+- Test with different payment methods
+- Check logging captures all events
+- Verify order fulfillment process works
 
 ## Production Checklist
 
-<Checklist>
-  <Check>Switch to live API tokens</Check>
-  <Check>Verify webhook URL is correct and accessible</Check>
-  <Check>HTTPS is enabled on all endpoints</Check>
-  <Check>API tokens stored in environment variables</Check>
-  <Check>Webhook signature verification is active</Check>
-  <Check>Idempotency checks implemented</Check>
-  <Check>Error logging configured</Check>
-  <Check>Monitoring and alerts set up</Check>
-  <Check>Tested on production environment</Check>
-  <Check>Team knows how to handle payment issues</Check>
-</Checklist>
+- Replace your Stripe test-mode keys and webhook signing secret with the live ones
+- Verify webhook URL is correct and accessible
+- HTTPS is enabled on all endpoints
+- Secret key and webhook token stored in environment variables
+- Webhook signature verification is active
+- Idempotency checks implemented
+- Error logging configured
+- Monitoring and alerts set up
+- Tested on production environment
+- Team knows how to handle payment issues
 
 ## Common Issues and Solutions
 
@@ -244,7 +236,7 @@ Check your Payviox dashboard for payment trends and anomalies.
 - Incorrect HMAC algorithm
 
 **Solution:** 
-- Verify webhook token from dashboard
+- Copy the webhook token again from **Developers** > **API keys** > **IPN key (webhooks)**
 - Always verify against raw request body
 - Use HMAC SHA256 algorithm
 </Accordion>
@@ -255,7 +247,7 @@ Check your Payviox dashboard for payment trends and anomalies.
 - Slow response times causing retries
 
 **Solution:** 
-- Implement idempotency using session_id and order_id
+- Implement idempotency using metadata.integration_session_id and type
 - Return 200 OK immediately
 - Process asynchronously if needed
 </Accordion>

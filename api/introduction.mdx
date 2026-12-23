@@ -88,7 +88,11 @@ If you serve the checkout from your own subdomain, the page is at `https://pay.y
 
 ## Rate Limits
 
-Rate limiting is enforced on all API endpoints. If you exceed the limit, you will receive a `429 Too Many Requests` response with a `Retry-After` header indicating when you can retry.
+`POST /session` is the only endpoint you call with an API key that is rate limited. By default, a customer can create **10 sessions** and an IP address **50 sessions** every 60 minutes; beyond that, the API answers `429` for up to 60 minutes. You can change or turn off these limits in the dashboard, under **Settings** > **Rate Limits**. See [Create Session: rate limits](/api/endpoints/create-session#rate-limits).
+
+## Currency
+
+Every amount is in **US dollar cents**: always send `"currency": "USD"`. The API never converts a price, so convert yours to USD before creating a session.
 
 ## Support
 

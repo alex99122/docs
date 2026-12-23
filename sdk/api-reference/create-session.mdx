@@ -1,6 +1,6 @@
 ---
 title: "createSession()"
-description: "SDK method createSession(sessionParameters, options). Takes amount, currency, customer, items, paymentMethodId, order_id. Options: redirect (boolean), iframeMode (boolean), iframeConfig. Returns session ID or void on redirect. Supports direct provider redirect. Not for subscriptions (secret key required: create them server-side, then openSession)"
+description: "SDK method createSession(sessionParameters, options). Takes amount, currency, customer, items, paymentMethodId, order_id. Options: redirect (boolean), iframeMode (boolean), iframeConfig. USD only. Returns the session ID. Supports direct provider redirect, lists error messages. Not for subscriptions (secret key required: create them server-side, then openSession)"
 icon: "plus-circle"
 ---
 
@@ -14,7 +14,7 @@ Creates a new payment session and optionally redirects or embeds an iframe.
 async createSession(
   sessionParameters: SessionParameters,
   parameters?: PayvioxParameters
-): Promise<void | string>
+): Promise<string>
 ```
 
 ## Parameters
@@ -24,27 +24,31 @@ Object containing payment session details.
 
 <Expandable title="SessionParameters properties">
   <ParamField body="amount" type="number" required>
-  Payment amount in the smallest currency unit (cents for USD).
+  Payment amount in US dollar cents.
   
   ```javascript
   amount: 5000  // $50.00
   ```
   
   <Note>
-  Minimum amount is typically 100 ($1.00). Check your currency's requirements.
+  Minimum: `100` ($1.00). Maximum: `100000000` ($1,000,000.00). It must equal the sum of the `items`.
   </Note>
   </ParamField>
   
   <ParamField body="currency" type="string" required>
-  Three-letter ISO currency code.
+  Always `'USD'`.
   
   ```javascript
-  currency: 'USD'  // or 'EUR', 'GBP', etc.
+  currency: 'USD'
   ```
+
+  <Warning>
+  **USD only.** Always send `currency: 'USD'`: `amount: 5000` is **$50.00**. Payviox never converts a price, so convert yours to USD first.
+  </Warning>
   </ParamField>
   
   <ParamField body="customer" type="string" required>
-  Customer identifier. Can be an email, customer ID, or any unique identifier.
+  Customer identifier. Can be an email, customer ID, or any unique identifier. Use a different value for each customer: [rate limits](/api/endpoints/create-session#rate-limits) count sessions per `customer`.
   
   ```javascript
   customer: 'customer_abc123'
@@ -53,8 +57,8 @@ Object containing payment session details.
   ```
   </ParamField>
   
-  <ParamField body="description" type="string" required>
-  Human-readable description of the payment.
+  <ParamField body="description" type="string">
+  Human-readable description of the payment. Recommended.
   
   ```javascript
   description: 'Premium subscription - Monthly'
@@ -74,7 +78,7 @@ Object containing payment session details.
   </ParamField>
   
   <ParamField body="order_id" type="string" required>
-  Unique identifier for this order. Must be unique across all your transactions.
+  Your identifier for this order, sent back in every webhook. Use one value per order: the API doesn't reject duplicates.
   
   ```javascript
   order_id: 'order_2024_001'
@@ -91,7 +95,7 @@ Object containing payment session details.
     {
       name: 'Product A',
       quantity: 2,
-      price: 2500  // Prix unitaire en centimes
+      price: 2500  // Unit price in cents
     },
     {
       name: 'Product B',
@@ -111,9 +115,17 @@ Object containing payment session details.
     </ParamField>
     
     <ParamField body="price" type="number" required>
-    Unit price in the smallest currency unit (cents).
+    Unit price in US dollar cents.
     </ParamField>
   </Expandable>
+  </ParamField>
+
+  <ParamField body="email" type="string">
+  Optional. The customer's email address: the payment page then doesn't ask for it. Must be a valid email.
+  </ParamField>
+
+  <ParamField body="metadata" type="object">
+  Optional. Your own key-value pairs, sent back in every webhook of this payment.
   </ParamField>
 </Expandable>
 </ParamField>
@@ -204,15 +216,13 @@ Optional configuration for integration mode and behavior.
 
 ## Return value
 
-<ResponseField name="return" type="Promise<void | string>">
-Returns a Promise that resolves to:
-- `void` when using `redirect: true` (page redirects before returning)
-- `string` (session ID) in all other cases
+<ResponseField name="return" type="Promise<string>">
+Returns a Promise that resolves to the session ID. With `redirect: true`, the browser is already leaving the page when it resolves: don't rely on the code that follows.
 
 ```javascript
 // With redirect
 await payviox.createSession(params, { redirect: true });
-// Page redirects immediately
+// The browser is leaving the page
 
 // Without redirect
 const sessionId = await payviox.createSession(params);
@@ -222,7 +232,7 @@ console.log('Session ID:', sessionId);
 
 ## Direct Redirect (Skip Payment Page)
 
-When you specify a `paymentMethodId` for a **redirect-based payment provider** (like Zen, Nicepay, PayPal, etc.), the SDK will automatically redirect the customer **directly to the payment provider**, bypassing the Payviox payment page entirely.
+When you specify a `paymentMethodId` for a **redirect-based payment provider** (like PayPal, Payssion or Zen), the SDK will automatically redirect the customer **directly to the payment provider**, bypassing the Payviox payment page entirely.
 
 <Info>
   This feature works automatically when using `redirect: true` or `iframeMode: true` with a redirect-based provider.
@@ -238,15 +248,15 @@ When you specify a `paymentMethodId` for a **redirect-based payment provider** (
 ### Example with Direct Redirect
 
 ```javascript
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
-// This will redirect DIRECTLY to Zen's payment page (not Payviox)
+// This will redirect DIRECTLY to PayPal (not to the Payviox payment page)
 await payviox.createSession({
   amount: 5000,
   currency: 'USD',
   customer: 'user@example.com',
   description: 'Premium Plan',
-  paymentMethodId: 'zen_card', // Redirect-based provider
+  paymentMethodId: 'paypal', // Redirect-based provider
   order_id: 'order_' + Date.now(),
   items: [
     { name: 'Premium Plan', quantity: 1, price: 5000 }
@@ -258,13 +268,14 @@ await payviox.createSession({
 
 ### Supported Providers
 
-Direct redirect works with these providers:
-- **Zen** (`zen_card`, `zen_blik`, etc.)
-- **Nicepay** (`nicepay_va`, `nicepay_ewallet`, etc.)
+Direct redirect works with providers that host their own payment page, for example:
 - **PayPal** (`paypal`)
-- **Payssion** (various local payment methods)
-- **Pallapay** (crypto payments)
-- **Crypto.com** (`cryptocom`)
+- **Payssion** (local methods: `kakaopay_kr`, `bancontact_be`, `gcash_ph`…)
+- **Zen** (`PCL_BLIK_REDIRECT`)
+- **PayHot** (`payhot_card`)
+- **MixPay** (`mixpay`) and **Pallapay** (`pallapay`) for crypto
+
+Use [`getPaymentsMethods()`](/sdk/api-reference/get-payments-methods) to get the exact IDs active on your account.
 
 <Tip>
   If you don't specify a `paymentMethodId`, or use a non-redirect provider, the standard flow applies (redirect to Payviox payment page).
@@ -281,7 +292,7 @@ try {
     currency: 'USD',
     customer: 'user@example.com',
     description: 'Premium Plan',
-    paymentMethodId: 'zen_card',
+    paymentMethodId: 'paypal',
     order_id: 'order_' + Date.now(),
     items: [{ name: 'Premium Plan', quantity: 1, price: 5000 }]
   }, { redirect: true });
@@ -297,7 +308,7 @@ try {
 
 <CodeGroup>
 ```javascript Redirect Mode
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 await payviox.createSession({
   amount: 5000,
@@ -315,7 +326,7 @@ await payviox.createSession({
 ```
 
 ```javascript Iframe Mode
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 const sessionId = await payviox.createSession({
   amount: 5000,
@@ -341,7 +352,7 @@ const sessionId = await payviox.createSession({
 ```
 
 ```javascript Get Session ID
-const payviox = new Payviox('your_api_token');
+const payviox = new Payviox('pk_live_your_key');
 
 // Create session without automatic redirect
 const sessionId = await payviox.createSession({
@@ -372,12 +383,27 @@ try {
   console.log('Success:', sessionId);
 } catch (error) {
   if (error.message.includes('Unauthorized')) {
-    console.error('Invalid API token');
+    console.error('Invalid public key');
   } else if (error.message.includes('Bad request')) {
     console.error('Invalid parameters:', error.message);
+  } else if (error.message.includes('rate_limit_exceeded')) {
+    console.error('Too many sessions for this customer or IP address');
+  } else if (error.message.includes('merchant_unavailable')) {
+    showMessage('Payments are temporarily unavailable. Please try again later.');
   } else {
     console.error('Payment error:', error.message);
   }
 }
 ```
+
+The SDK throws a plain `Error`: there's no `status` or `code` property, the details are in `message`.
+
+| `error.message` | Cause |
+|---|---|
+| `Unauthorized access, check your token (Unauthorized)` | The public key is missing, wrong or regenerated |
+| `Bad request ({...})` | Validation failed. The JSON lists the fields to fix |
+| `An error occured (rate_limit_exceeded)` | Too many sessions, see [rate limits](/api/endpoints/create-session#rate-limits) |
+| `An error occured (merchant_unavailable)` | Your Payviox account is suspended: contact [support@payviox.com](mailto:support@payviox.com) |
+| `An error occured (subscription_requires_secret_key)` | A `subscription` can only be created from your server |
+| `Failed to fetch` (browser wording varies) | The request never reached Payviox: network, ad blocker or security filter |
 

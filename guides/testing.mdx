@@ -1,0 +1,82 @@
+---
+title: 'Test Your Integration'
+description: 'Payviox has no pk_test_/sk_test_ keys and no test mode: connect your Stripe test-mode keys to pay with test cards (4242 4242 4242 4242), test webhooks with Send test and ngrok, then switch to your live Stripe keys. Covers providers without test credentials'
+icon: 'flask'
+---
+
+## Overview
+
+Payviox has one pair of keys per account, `pk_live_...` and `sk_live_...`. **There are no `pk_test_` or `sk_test_` keys and no test mode to switch on.** `https://api.payviox.com` is the only API.
+
+A payment is a test when the **payment provider** is connected with test credentials. The simplest way is Stripe: connect your Stripe test-mode keys to Payviox, pay with test cards, then replace them with your live keys.
+
+<Warning>
+  Payviox doesn't tell test payments from real ones. They appear in your transactions and statistics, count in your Payviox fees, and send real webhooks. Run a few tests, not hundreds, and do it **before** you go live: while the test-mode keys are connected, real customers can't pay with Stripe.
+</Warning>
+
+## Test with Stripe
+
+<Steps>
+  <Step title="Get your Stripe test-mode keys">
+    In the [Stripe dashboard](https://dashboard.stripe.com/test/apikeys), switch to test mode and copy the publishable key (`pk_test_...`) and the secret key (`sk_test_...`). These are **Stripe** keys: they go in the Payviox dashboard, never in the Payviox SDK or API calls.
+  </Step>
+  <Step title="Create the test-mode webhook endpoint in Stripe">
+    Still in test mode, open **Developers → Webhooks** in Stripe and add the endpoint `https://api.payviox.com/payment/stripe/webhook` with the `payment_intent.*` events. Copy its signing secret (`whsec_...`). Without it, Payviox never learns that the payment succeeded and sends you no webhook.
+  </Step>
+  <Step title="Enter them in Payviox">
+    In the Payviox dashboard, open [Providers](https://dash.payviox.com/providers) → **Stripe**, enter the two test-mode keys and the test-mode signing secret, and activate the card method.
+  </Step>
+  <Step title="Create a session with your Payviox keys">
+    Your code doesn't change: use your `sk_live_` key on your server and your `pk_live_` key in the browser. See the [examples](/quickstart/examples).
+  </Step>
+  <Step title="Pay with a test card">
+    Use any future expiry date and any CVC:
+
+    | Card number | Result |
+    |---|---|
+    | `4242 4242 4242 4242` | Success |
+    | `4000 0025 0000 3155` | Asks for 3D Secure authentication |
+    | `4000 0000 0000 0002` | Card declined |
+    | `4000 0000 0000 9995` | Insufficient funds |
+
+    More cards in the [Stripe documentation](https://docs.stripe.com/testing).
+  </Step>
+  <Step title="Check the result">
+    You receive the `succeeded` webhook, and the payment appears under [Transactions](https://dash.payviox.com/transactions) in Payviox and in the test mode of your Stripe dashboard.
+  </Step>
+</Steps>
+
+A card refused by the bank doesn't send a webhook: the customer can try again on the payment page. `declined` is only sent when **fraud prevention** refuses a payment.
+
+## Test your webhook handler
+
+You can test your endpoint without making a payment:
+
+1. Expose your local server, for example with [ngrok](https://ngrok.com): `ngrok http 3000`.
+2. In the Payviox dashboard, go to **Developers** > **Webhooks**, enter the public URL and save.
+3. Choose an event type next to **Test event** and click **Send test**. Payviox sends a signed payload and shows your server's answer.
+
+Test payloads have `"provider": "payviox_test"` and an `order_id` starting with `payviox_test_order_`: your handler must verify the signature, then answer `200` even though it doesn't know this order.
+
+## Test the other providers
+
+Payviox uses the credentials you enter, so a provider can only be tested if it gives you test credentials that work with Payviox:
+
+| Provider | How to test |
+|---|---|
+| Stripe | Test-mode keys, as above |
+| PayHot | Sandbox API key (`phk_test_v2_...`) |
+| PayPal, WHOP and the other providers | Make a small real payment (minimum $1.00), then [refund it](/guides/refunds) |
+
+## Test subscriptions
+
+Subscriptions also need the test-mode Stripe endpoint to have the renewal events. See [Test your integration](/guides/subscriptions#test-your-integration) in the Subscriptions guide.
+
+## Go live
+
+- Replace the Stripe test-mode keys **and** the signing secret with the live ones in [Providers](https://dash.payviox.com/providers) → **Stripe**, and create the same endpoint in Stripe's live mode.
+- Set your production webhook URL and select your events under **Developers** > **Webhooks**.
+- Set your **Success URL** and **Failure URL** under **Developers** > **API keys** > **URL configuration**. The customer goes to the Failure URL when the payment fails. Both receive `session_id` in the query string.
+- Make one real payment of a small amount, check that your order is fulfilled by the webhook, then [refund it](/guides/refunds).
+
+Your Payviox keys stay the same.

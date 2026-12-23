@@ -1,7 +1,7 @@
 ---
 title: 'Create Session'
 openapi: 'POST /session'
-description: 'Create a payment session with amount, currency, and items. Supports public (pk_) and secret (sk_) API keys, optional IP validation for fraud prevention, direct provider redirect via paymentMethodId, rate limiting, and recurring billing via the optional subscription object (interval, interval_count — secret key only, amount = price per period)'
+description: 'Create a payment session with amount (USD cents), customer, order_id and items. Supports public (pk_) and secret (sk_) API keys, optional IP validation (ip, a single address), direct provider redirect via paymentMethodId, session expiry (3 hours by default), rate limits (10 sessions per customer and 50 per IP every 60 minutes by default), error codes, and recurring billing via the optional subscription object (interval, interval_count — secret key only, amount = price per period)'
 ---
 
 ## Overview
@@ -12,8 +12,12 @@ Creates a new payment session for your customer. The session ID can be used to r
   **Recommended flow:** call this endpoint from your backend with your secret key (so the amount is computed server-side and you can pass `ip`), return the `session_id` to your frontend, and let the SDK's [`openSession()`](/sdk/api-reference/open-session) take the customer to the payment page. If there's no browser in your flow, send the customer to the `checkout_url` returned in the response yourself. See [Choose your integration method](/quickstart/integration-methods).
 </Tip>
 
+<Warning>
+  **USD only.** Always send `"currency": "USD"`: amounts are in US dollar cents and the API never converts a price. `"amount": 5000` is **$50.00**. If your prices are in another currency, convert them to USD yourself before creating the session.
+</Warning>
+
 <Note>
-  Payment sessions expire after 24 hours if no payment is initiated.
+  A session expires **3 hours** after its creation if it isn't paid. Change this delay (from 5 minutes to 7 days), or turn expiry off, in your [dashboard](https://dash.payviox.com) under **Settings** > **Session Expiry**. You can subscribe to the `expired` [webhook](/webhooks/integration) to be told.
 </Note>
 
 ## Authentication
@@ -55,7 +59,7 @@ Authorization: Bearer YOUR_API_KEY
     ```
     
     <Warning>
-      When you provide an `ip` parameter, the payment page will verify that the user's IP matches. If there's a mismatch, the payment will be rejected with a **403 IP mismatch** error.
+      Send **one address**, the customer's own. The API stores `ip` as you send it, without checking its format, and the payment page then only opens from the same network (same /16 for IPv4, same /64 for IPv6, or the same operator when one address is IPv4 and the other IPv6). A list of addresses, your server's address or a private address blocks **every** customer with a **403 IP mismatch** error.
     </Warning>
   </Tab>
 </Tabs>
@@ -298,7 +302,8 @@ curl https://api.payviox.com/session \
 ```javascript Node.js
 // Server-side example (Express.js)
 app.post('/create-payment', async (req, res) => {
-  const clientIp = req.headers['x-forwarded-for'] || req.ip;
+  // X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+  const clientIp = (req.headers['x-forwarded-for'] || req.ip).split(',')[0].trim().replace(/^::ffff:/, '');
   
   const response = await fetch('https://api.payviox.com/session', {
     method: 'POST',
@@ -327,12 +332,14 @@ app.post('/create-payment', async (req, res) => {
 ```python Python (Flask)
 from flask import Flask, request, jsonify
 import requests
+import time
 
 app = Flask(__name__)
 
 @app.route('/create-payment', methods=['POST'])
 def create_payment():
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    # X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr).split(',')[0].strip()
     
     response = requests.post(
         'https://api.payviox.com/session',
@@ -360,7 +367,8 @@ def create_payment():
 <?php
 
 Route::post('/create-payment', function (Request $request) {
-    $clientIp = $request->header('X-Forwarded-For') ?? $request->ip();
+    // X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+    $clientIp = trim(explode(',', $request->header('X-Forwarded-For') ?? $request->ip())[0]);
     
     $response = Http::withHeaders([
         'Authorization' => 'Bearer sk_live_xxxxxxxxxxxx',
@@ -383,8 +391,12 @@ Route::post('/create-payment', function (Request $request) {
 
 </CodeGroup>
 
+<Warning>
+  **Never forward `X-Forwarded-For` as is.** Behind a proxy or a load balancer, this header holds a list such as `203.0.113.42, 10.0.0.5`: the customer's address is the first one. Behind Cloudflare, use `CF-Connecting-IP` instead, which always holds a single address: some proxies add to the header the client sent, so a client can forge the first entry. If your server is reached directly, without a proxy, use the address of the connection and ignore the header, since the client can set it to anything. Node.js may write an IPv4 address as `::ffff:203.0.113.42`: remove the `::ffff:` prefix, or the check fails.
+</Warning>
+
 <Tip>
-  **Without IP parameter:** If you don't provide the `ip` parameter in server-side requests, no IP validation will be performed at payment time. This is useful when you can't reliably determine the client's IP.
+  **Without IP parameter:** if you don't provide `ip` in server-side requests, no IP validation is performed at payment time. Leave it out when you can't reliably determine the customer's IP. You can also turn the check off for all your sessions under **Settings** > **Session IP Check** in the dashboard.
 </Tip>
 
 ### Customer email
@@ -399,7 +411,7 @@ If you already know your customer's email, pass it as `email`. The payment page 
 
 ## Direct Redirect (Skip Payment Page)
 
-When you specify a `paymentMethodId` for a **redirect-based payment provider** (like Zen, Nicepay, PayPal, etc.), the API will automatically initiate the payment and return a `redirect_url` in the response.
+When you specify a `paymentMethodId` for a **redirect-based payment provider** (like PayPal, Payssion or Zen), the API will automatically initiate the payment and return a `redirect_url` in the response.
 
 This allows you to **bypass the Payviox payment page** entirely and redirect the customer directly to the payment provider.
 
@@ -420,7 +432,8 @@ This allows you to **bypass the Payviox payment page** entirely and redirect the
 
 ```javascript Node.js (Express)
 app.post('/checkout', async (req, res) => {
-  const clientIp = req.headers['x-forwarded-for'] || req.ip;
+  // X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+  const clientIp = (req.headers['x-forwarded-for'] || req.ip).split(',')[0].trim().replace(/^::ffff:/, '');
   
   const response = await fetch('https://api.payviox.com/session', {
     method: 'POST',
@@ -434,7 +447,7 @@ app.post('/checkout', async (req, res) => {
       customer: req.body.customer,
       order_id: 'order_' + Date.now(),
       description: 'Premium subscription',
-      paymentMethodId: 'zen_card', // Redirect-based provider
+      paymentMethodId: 'paypal', // Redirect-based provider
       ip: clientIp,
       items: req.body.items
     })
@@ -454,7 +467,8 @@ app.post('/checkout', async (req, res) => {
 
 ```php PHP (Laravel)
 Route::post('/checkout', function (Request $request) {
-    $clientIp = $request->header('X-Forwarded-For') ?? $request->ip();
+    // X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+    $clientIp = trim(explode(',', $request->header('X-Forwarded-For') ?? $request->ip())[0]);
     
     $response = Http::withHeaders([
         'Authorization' => 'Bearer sk_live_xxxxxxxxxxxx',
@@ -464,7 +478,7 @@ Route::post('/checkout', function (Request $request) {
         'customer' => $request->input('customer'),
         'order_id' => 'order_' . time(),
         'description' => 'Premium subscription',
-        'paymentMethodId' => 'zen_card', // Redirect-based provider
+        'paymentMethodId' => 'paypal', // Redirect-based provider
         'ip' => $clientIp,
         'items' => $request->input('items')
     ]);
@@ -484,7 +498,8 @@ Route::post('/checkout', function (Request $request) {
 ```python Python (Flask)
 @app.route('/checkout', methods=['POST'])
 def checkout():
-    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    # X-Forwarded-For can list several addresses ("client, proxy1, proxy2"): keep the first one only
+    client_ip = request.headers.get('X-Forwarded-For', request.remote_addr).split(',')[0].strip()
     
     response = requests.post(
         'https://api.payviox.com/session',
@@ -498,7 +513,7 @@ def checkout():
             'customer': request.json['customer'],
             'order_id': f'order_{int(time.time())}',
             'description': 'Premium subscription',
-            'paymentMethodId': 'zen_card',  # Redirect-based provider
+            'paymentMethodId': 'paypal',  # Redirect-based provider
             'ip': client_ip,
             'items': request.json['items']
         }
@@ -518,19 +533,21 @@ def checkout():
 
 ### Redirect-based Providers
 
-The following providers support direct redirect:
+Direct redirect works with providers that host their own payment page. Examples:
 
-| Provider | Payment Methods |
+| Provider | Example `paymentMethodId` |
 |----------|----------------|
-| Zen | `zen_card`, `zen_blik`, etc. |
-| Nicepay | `nicepay_va`, `nicepay_ewallet`, etc. |
 | PayPal | `paypal` |
-| Payssion | Various local payment methods |
-| Pallapay | Crypto payments |
-| Crypto.com | `cryptocom` |
+| Payssion (local methods) | `kakaopay_kr`, `bancontact_be`, `gcash_ph` |
+| Zen | `PCL_BLIK_REDIRECT` |
+| PayHot | `payhot_card` |
+| MixPay (crypto) | `mixpay` |
+| Pallapay (crypto) | `pallapay` |
+
+Methods paid on the Payviox payment page, such as `stripe_credit` (card), `stripe_bancontact` (Bancontact through Stripe) or `uniwire_usdt_trc20` (crypto address), never return a `redirect_url`: send the customer to `checkout_url`.
 
 <Tip>
-  Use the [Get Payment Methods](/api/endpoints/get-payment-methods) endpoint to discover which payment methods are available for your account.
+  Which methods you can use depends on the providers you connected. Don't hardcode the examples above without checking: [Get Payment Methods](/api/endpoints/get-payment-methods) returns the exact IDs available on your account.
 </Tip>
 
 ### Handling Payment Errors
@@ -617,7 +634,7 @@ const response = await fetch('https://api.payviox.com/session', {
     email: user.email,
     order_id: `sub_${user.id}_${Date.now()}`,
     description: 'Pro plan - monthly',
-    ip: req.ip,
+    ip: customerIp, // the customer's own address, optional
     subscription: { interval: 'month', interval_count: 1 },
     items: [{ name: 'Pro plan', quantity: 1, price: 999 }],
   }),
@@ -647,7 +664,7 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
 {
   "session_id": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
   "checkout_url": "https://secure.payviox.com/a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
-  "redirect_url": "https://secure.zen.com/checkout/abc123xyz"
+  "redirect_url": "https://www.paypal.com/checkoutnow?token=5O190127TN364715T"
 }
 ```
 
@@ -691,6 +708,21 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
 }
 ```
 
+```json Account Suspended, secret key (403)
+{
+  "error": "account_suspended",
+  "message": "This Payviox account is suspended: new payments, payouts and withdrawals are blocked. Please contact Payviox support."
+}
+```
+
+```json Merchant Unavailable, public key (403)
+{
+  "error": "merchant_unavailable",
+  "message": "Payments are temporarily unavailable for this store. Please contact the store.",
+  "customer_error": true
+}
+```
+
 ```json Subscription With Public Key (403)
 {
   "error": "subscription_requires_secret_key",
@@ -701,9 +733,9 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
 ```json Rate Limited (429)
 {
   "error": "rate_limit_exceeded",
-  "message": "Too many session requests",
+  "message": "Too many session requests from this IP",
   "type": "ip",
-  "retry_after": 60
+  "retry_after": 3600
 }
 ```
 
@@ -717,7 +749,7 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
 
     **Common causes:**
     - Required fields missing (`amount`, `currency`, `customer`, `order_id`, `items`)
-    - Amount does not match the sum of item prices
+    - `amount` doesn't match the sum of the items (`price` × `quantity`), or is below `100` or above `100000000`
     - Invalid item structure (missing name, quantity, or price)
 
     ```json
@@ -729,9 +761,9 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
   </Accordion>
 
   <Accordion title="400 — Payment Method Not Found">
-    Returned when the `paymentMethodId` parameter references a payment method that does not exist or is not enabled for your business.
+    Returned when `paymentMethodId` isn't the ID of a Payviox payment method. IDs are case-sensitive.
 
-    **How to resolve:** Use the [Get Payment Methods](/api/endpoints/get-payment-methods) endpoint to list available methods.
+    **How to resolve:** use the [Get Payment Methods](/api/endpoints/get-payment-methods) endpoint to list the IDs available on your account. An ID that exists but isn't enabled on your account isn't rejected here: the session is created, and the customer can't pay with that method.
 
     ```json
     {
@@ -811,27 +843,75 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
     ```
   </Accordion>
 
+  <Accordion title="403 — Account suspended">
+    Returned when your Payviox account is suspended: no new session can be created. The error code depends on the key, because a public key is used in your customer's browser.
+
+    With your **Secret API Key**, `account_suspended`:
+
+    ```json
+    {
+      "error": "account_suspended",
+      "message": "This Payviox account is suspended: new payments, payouts and withdrawals are blocked. Please contact Payviox support."
+    }
+    ```
+
+    With your **Public API Key**, `merchant_unavailable`. Its message can be shown to the customer as is:
+
+    ```json
+    {
+      "error": "merchant_unavailable",
+      "message": "Payments are temporarily unavailable for this store. Please contact the store.",
+      "customer_error": true
+    }
+    ```
+
+    **How to resolve:** contact [support@payviox.com](mailto:support@payviox.com). Retrying doesn't help. Reading your payments and balance still works, and webhooks are still delivered.
+  </Accordion>
+
   <Accordion title="429 — Rate Limit Exceeded">
-    Returned when too many requests are sent in a short period of time, either per customer or per IP address.
-
-    The response includes a `retry_after` field (in seconds) and a `Retry-After` HTTP header indicating when you can retry.
-
-    **How to resolve:** Wait for the duration indicated by `retry_after` before retrying. Implement exponential backoff in your integration.
+    Returned when the same customer or the same IP address creates too many sessions. See [Rate limits](#rate-limits).
 
     ```json
     {
       "error": "rate_limit_exceeded",
-      "message": "Too many session requests",
-      "type": "ip",
-      "retry_after": 60
+      "message": "Too many session requests for this customer",
+      "type": "customer",
+      "retry_after": 3600
     }
     ```
+
+    `type` is `customer` or `ip`, depending on the limit reached.
+
+    **How to resolve:** don't retry in a loop. Wait for your block duration (60 minutes by default) rather than relying on `retry_after` or the `Retry-After` header, whose value isn't reliable at the moment. Reuse the session you already created for this order (a session stays payable until it expires) and check that `customer` identifies one customer, not all of them.
+  </Accordion>
+
+  <Accordion title="5xx or timeout">
+    The session may have been created without you receiving its ID. The endpoint has no idempotency key: calling it again creates another session with the same `order_id`.
+
+    **How to resolve:** retry once. An unused session charges nobody and expires on its own, but it counts toward the [rate limits](#rate-limits).
   </Accordion>
 </AccordionGroup>
 
 <Note>
-  The **IP mismatch** error (403) occurs at **payment time**, not during session creation. If you provided an `ip` parameter when creating the session, the payment page will verify that the user's IP matches. This is a fraud prevention measure.
+  The **IP mismatch** error (403) occurs on the **payment page**, not during session creation. It means the customer's network isn't the one of the `ip` you sent (or, with a public key, the one the session was created from).
 </Note>
+
+## Rate limits
+
+`POST /session` is rate limited to protect your account from abuse. Default limits, per business:
+
+| Limit | Default | Counted on |
+|---|---|---|
+| Per customer | **10 sessions** every 60 minutes | `customer` |
+| Per IP address | **50 sessions** every 60 minutes | The customer's IP with a public key; the `ip` you send with a secret key (no `ip`, no limit per IP) |
+
+Once a limit is reached, new sessions are refused with a `429` for the rest of the block, **60 minutes** by default. Every request counts, including those rejected with a validation error.
+
+Change the limits, the time window and the block duration, or turn rate limiting off, in the [dashboard](https://dash.payviox.com) under **Settings** > **Rate Limits**.
+
+<Warning>
+  `customer` must be different for each of your customers. With a constant value such as `"guest"`, all your customers share the same limit of 10 sessions, and the 11th is refused. For a guest checkout, use the order ID or the guest's email.
+</Warning>
 
 ## Next Steps
 
@@ -879,9 +959,9 @@ After creating a session:
 
 <AccordionGroup>
   <Accordion title="Amount Validation">
-    - Minimum amount: 100 cents ($1.00)
-    - Must be a positive integer
-    - Total amount must equal the sum of all items (price × quantity)
+    - In USD cents: send an integer
+    - Minimum: `100` ($1.00). Maximum: `100000000` ($1,000,000.00)
+    - Must equal the sum of all items (`price` × `quantity`)
   </Accordion>
 
   <Accordion title="Items Validation">
@@ -892,8 +972,8 @@ After creating a session:
   </Accordion>
 
   <Accordion title="Order ID">
-    - Must be unique per business
-    - Used for tracking and webhooks
+    - Use one value per order: it comes back in every webhook. To detect a repeated webhook, use `metadata.integration_session_id` + `type` instead, since one order can have several sessions
+    - The API doesn't reject an `order_id` you already used: it creates another session. Check on your side that the order isn't already paid before creating one
     - Recommended to use your internal order/transaction ID
     - For a subscription, renewals reuse it with a cycle suffix: `{order_id}-2`, `{order_id}-3`, …
   </Accordion>

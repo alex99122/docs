@@ -12,6 +12,12 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      description: Your secret key (sk_live_), or your public key (pk_live_) for POST /session and GET /payments/methods
+    payoutHash:
+      type: apiKey
+      in: header
+      name: X-Payout-Hash
+      description: Hash of the payout user, returned by POST /payout/create
   schemas:
     Item:
       type: object
@@ -43,11 +49,14 @@ components:
         amount:
           type: integer
           minimum: 100
-          description: Payment amount in cents (e.g., 10000 = $100.00)
+          maximum: 100000000
+          description: Payment amount in US dollar cents (e.g., 10000 = $100.00)
         currency:
           type: string
           maxLength: 3
-          description: Three-letter ISO currency code (e.g., USD)
+          description: >-
+            Always `USD`. The API never converts a price: convert it to US dollars before creating the session.
+          example: USD
         customer:
           type: string
           description: Customer identifier (email, customer ID, or unique identifier)
@@ -67,7 +76,9 @@ components:
           description: Force a specific payment method (optional)
         ip:
           type: string
-          description: Server-side only. The end-user's IP address
+          description: >-
+            Secret key only. IP address of the customer, a single address: never your proxy's and never the whole
+            X-Forwarded-For header. The payment page refuses customers coming from another network.
         metadata:
           type: object
           description: Custom key-value pairs to attach to this session. These will be returned in webhook notifications.
@@ -113,13 +124,116 @@ components:
           description: Current payout balance in cents (e.g., 500000 = $5,000.00)
     PaymentMethod:
       type: object
+      description: The payment method ID is the key of the parent object. It isn't repeated here.
       properties:
-        id:
-          type: string
         name:
           type: string
-        type:
+          description: Name to display to the customer
+        image:
           type: string
+          format: uri
+          description: Logo URL
+        countries:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Two-letter country codes where the method is offered. `null` means everywhere
+        currencies:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Used by the `currencies` filter only
+        fees:
+          type: object
+          properties:
+            static_fees:
+              type: integer
+              description: Fixed fee in cents (e.g., 30 = $0.30)
+            percent_fees:
+              type: integer
+              description: Percentage in hundredths of a percent (e.g., 290 = 2.90%)
+    PayoutMethod:
+      type: object
+      properties:
+        name_id:
+          type: string
+          description: '`paypal` or `okx` (crypto)'
+        route_id:
+          type: string
+        full_name:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+        min_amount:
+          type: integer
+          description: Minimum withdrawal in cents
+        max_amount:
+          type: integer
+          description: Maximum withdrawal in cents
+        total_fees:
+          type: object
+          description: Absent for `okx`, use GET /crypto/estimate-fees
+          properties:
+            fixed:
+              type: integer
+              description: Fixed fee in cents
+            percentage:
+              type: integer
+              description: Percentage in hundredths of a percent (e.g., 300 = 3%)
+    PayoutUser:
+      type: object
+      properties:
+        email:
+          type: string
+        amount:
+          type: integer
+          description: Available balance in cents
+        status:
+          type: string
+        hash:
+          type: string
+        success_url:
+          type: string
+          nullable: true
+        failure_url:
+          type: string
+          nullable: true
+        site_url:
+          type: string
+          nullable: true
+        payout_methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayoutMethod'
+    PayoutError:
+      type: object
+      properties:
+        success:
+          type: boolean
+        error:
+          type: string
+          description: Readable message
+        error_type:
+          type: string
+          description: For example `insufficient_balance`, `amount_below_minimum`, `invalid_address`
+        details:
+          type: object
+    RateLimitError:
+      type: object
+      properties:
+        error:
+          type: string
+          enum:
+            - rate_limit_exceeded
+        message:
+          type: string
+        retry_after:
+          type: integer
+          description: Not reliable at the moment. Wait up to 60 minutes
     CustomerDetails:
       type: object
       properties:
@@ -176,21 +290,24 @@ components:
         status:
           type: string
           nullable: true
-          description: Current payment status
+          description: >-
+            `succeeded`, `pending_review`, `declined`, `refunded`, `expired`, `incomplete`, `failed`, `pending`,
+            `processing`, or null when no payment attempt was made
         amount:
           type: integer
-          description: Gross amount in cents (what the customer pays)
+          description: What the customer pays in cents, `net_amount` plus `fees`
         fees:
           type: integer
           nullable: true
-          description: Total fees in cents (null if payment not completed)
+          description: Fees added to your price for the customer, in cents. Null until the customer picks a payment method
         net_amount:
           type: integer
-          nullable: true
-          description: Net amount in cents (amount - fees, null if payment not completed)
+          description: >-
+            Your price in cents, as sent when creating the session, before the fees added for the customer.
+            Always present, even if nothing was paid. Not the amount that lands on your account.
         currency:
           type: string
-          description: Three-letter ISO currency code
+          description: Always `USD`
         order_id:
           type: string
           description: Your unique order identifier
@@ -247,6 +364,14 @@ components:
           type: string
           nullable: true
           description: End-user's browser User-Agent string
+        stripe_payment_intent:
+          type: string
+          nullable: true
+          description: Stripe PaymentIntent ID (`pi_...`), Stripe payments only
+        stripe_customer:
+          type: string
+          nullable: true
+          description: Stripe customer ID (`cus_...`), Stripe payments only
     SubscriptionTerms:
       type: object
       description: >-
@@ -579,7 +704,9 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: '`subscription` sent with a Public API Key (pk_) — subscriptions require your Secret API Key'
+          description: >-
+            `subscription_requires_secret_key` (subscription sent with a public key), `account_suspended` (secret key)
+            or `merchant_unavailable` (public key) when Payviox suspended the account
           content:
             application/json:
               schema:
@@ -588,7 +715,11 @@ paths:
                 error: subscription_requires_secret_key
                 message: Subscriptions must be created from your server with your secret key (sk_). Create the session server-side, then open it with the SDK.
         '429':
-          description: Too many session requests (see `retry_after`)
+          description: Too many sessions for this customer or IP address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
   /balance:
     get:
       operationId: getBalance
@@ -671,35 +802,441 @@ paths:
           description: Unauthorized
         '404':
           description: Payment not found
-  /session/{session_id}/payments:
+  /payments/methods:
     get:
       operationId: getPaymentMethods
       summary: Get Payment Methods
-      description: Get available payment methods for a session
+      description: >-
+        List the payment methods active on your account. The response is an object keyed by payment
+        method ID (the value to send as `paymentMethodId`), not an array. Works with your public or
+        secret key.
       tags:
-        - Sessions
+        - Payments
       parameters:
-        - name: session_id
+        - name: currencies
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Comma-separated currency codes. Only filters the list, sessions are always charged in USD
+          example: USD
+        - name: countries
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Comma-separated two-letter country codes
+          example: US,FR
+        - name: amount
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Amount in US dollar cents, to get the fees applied to this amount
+          example: 5000
+      responses:
+        '200':
+          description: Payment methods, keyed by payment method ID
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: '#/components/schemas/PaymentMethod'
+              example:
+                stripe_credit:
+                  countries:
+                    - US
+                    - FR
+                  currencies:
+                    - USD
+                  fees:
+                    static_fees: 30
+                    percent_fees: 290
+                  name: Credit Card
+                  image: https://img.payviox.com/payment-method/creditcard.svg
+                paypal:
+                  countries: null
+                  currencies:
+                    - USD
+                  fees:
+                    static_fees: 49
+                    percent_fees: 349
+                  name: PayPal
+                  image: https://img.payviox.com/payment-method/paypal.svg
+        '401':
+          description: Unauthorized
+  /payout/create:
+    post:
+      operationId: createPayoutUser
+      summary: Create Payout User
+      description: >-
+        Allocate an amount from your payout balance to a payout user identified by email. Requires
+        your secret key. Not idempotent, each call adds the amount.
+      tags:
+        - Payouts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - amount
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+                  description: Email address of the payout user
+                amount:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000000
+                  description: Amount to allocate in US dollar cents (e.g., 10000 = $100.00)
+            example:
+              email: user@example.com
+              amount: 10000
+      responses:
+        '201':
+          description: Amount allocated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hash:
+                    type: string
+                    description: Secure hash of the payout user, 64 hexadecimal characters. Gives access to the funds
+              example:
+                hash: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        '400':
+          description: Validation errors (an object keyed by field name) or payout balance too low
+        '401':
+          description: Unauthorized. A public key (pk_) isn't accepted
+        '403':
+          description: No active payout method, or account suspended (`account_suspended`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected error. Check the balance of the user before retrying
+  /payout/{hash}:
+    get:
+      operationId: getPayoutUser
+      summary: Get Payout User
+      description: Balance of a payout user in cents, with the available payout methods, their limits and fees
+      tags:
+        - Payout users
+      security: []
+      parameters:
+        - name: hash
           in: path
           required: true
           schema:
             type: string
-          description: The session ID
+          description: Hash returned by POST /payout/create
       responses:
         '200':
-          description: Payment methods retrieved successfully
+          description: Payout user
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PaymentMethod'
-        '401':
-          description: Unauthorized
+                $ref: '#/components/schemas/PayoutUser'
         '404':
-          description: Session not found
-
-
+          description: Payout not found or expired
+        '429':
+          description: Too many requests from this IP address, see the `Retry-After` header
+  /payout/paypal/request:
+    post:
+      operationId: requestPaypalWithdrawal
+      summary: Withdraw to PayPal
+      description: >-
+        Withdraw funds to a PayPal account. The amount is in dollars, not cents.
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      parameters:
+        - name: X-Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Send the same key when you retry a withdrawal, so it isn't made twice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+                - paypal_email
+              properties:
+                amount:
+                  type: number
+                  description: >-
+                    Amount in US dollars (e.g., 25 = $25.00)
+                paypal_email:
+                  type: string
+                  description: >-
+                    Email address of the PayPal account
+      responses:
+        '201':
+          description: Withdrawal requested
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+        '400':
+          description: Refused, see `error` and `error_type`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutError'
+        '429':
+          description: Too many requests from this IP address, see the `Retry-After` header
+  /payout/paypal/requests:
+    get:
+      operationId: listPaypalWithdrawals
+      summary: List PayPal withdrawals
+      description: >-
+        PayPal withdrawals of the payout user, newest first
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      responses:
+        '200':
+          description: PayPal withdrawals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      type: object
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+  /crypto/currencies:
+    get:
+      operationId: listCryptoCurrencies
+      summary: List crypto currencies
+      description: >-
+        Currencies and networks available for crypto withdrawals, with prices and network fees
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      responses:
+        '200':
+          description: Currencies
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currencies:
+                    type: array
+                    items:
+                      type: object
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+  /crypto/estimate-fees:
+    get:
+      operationId: estimateCryptoFees
+      summary: Estimate crypto fees
+      description: >-
+        Fees and net amount of a crypto withdrawal, in US dollars
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      parameters:
+        - name: amount
+          in: query
+          required: true
+          schema:
+            type: number
+          description: Amount in US dollars
+          example: 25
+        - name: currency
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - BTC
+              - ETH
+              - USDT
+      responses:
+        '200':
+          description: Estimate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fees_usd:
+                    type: number
+                  net_usd:
+                    type: number
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+  /crypto/validate-address:
+    post:
+      operationId: validateCryptoAddress
+      summary: Validate a wallet address
+      description: >-
+        Check the format of a wallet address. An invalid address also returns 200, with `valid` set to false.
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - address
+                - currency
+                - chain
+              properties:
+                address:
+                  type: string
+                  description: >-
+                    Wallet address
+                currency:
+                  type: string
+                  description: >-
+                    BTC, ETH or USDT
+                chain:
+                  type: string
+                  description: >-
+                    `chain` returned by GET /crypto/currencies
+      responses:
+        '200':
+          description: Result of the check
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                  message:
+                    type: string
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+  /crypto/withdraw:
+    post:
+      operationId: withdrawCrypto
+      summary: Withdraw in crypto
+      description: >-
+        Withdraw funds in BTC, ETH or USDT (ERC20). The amount is in cents.
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      parameters:
+        - name: X-Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Send the same key when you retry a withdrawal, so it isn't made twice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+                - currency
+                - chain
+                - to_address
+              properties:
+                amount:
+                  type: integer
+                  description: >-
+                    Amount in US dollar cents (e.g., 2500 = $25.00)
+                currency:
+                  type: string
+                  description: >-
+                    BTC, ETH or USDT
+                chain:
+                  type: string
+                  description: >-
+                    `chain` returned by GET /crypto/currencies
+                to_address:
+                  type: string
+                  description: >-
+                    Wallet address to pay
+      responses:
+        '201':
+          description: Withdrawal submitted
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
+        '400':
+          description: Refused, see `error` and `error_type`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutError'
+        '429':
+          description: Too many requests from this IP address, see the `Retry-After` header
+  /crypto/withdrawals:
+    get:
+      operationId: listCryptoWithdrawals
+      summary: List crypto withdrawals
+      description: >-
+        Crypto withdrawals of the payout user, newest first
+      tags:
+        - Payout users
+      security:
+        - payoutHash: []
+      responses:
+        '200':
+          description: Crypto withdrawals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  withdrawals:
+                    type: array
+                    items:
+                      type: object
+        '401':
+          description: Hash missing or invalid, or inactive payout user
+        '403':
+          description: No active payout method, or `merchant_unavailable` when the account is suspended
   /subscriptions:
     get:
       operationId: listSubscriptions

@@ -1,7 +1,7 @@
 ---
 title: 'Create Payout User'
 api: 'POST https://api.payviox.com/payout/create'
-description: 'Create or update a payout user and allocate balance'
+description: 'POST /payout/create with your secret key: allocate an amount in USD cents to a payout user identified by email. Returns the hash (64 characters) the user needs to withdraw. Not idempotent. Lists the 400, 401, 403 and 500 errors'
 authMethod: 'bearer'
 ---
 
@@ -10,19 +10,19 @@ authMethod: 'bearer'
 Creates a new payout user or adds funds to an existing payout user. The amount is automatically debited from your business payout balance and allocated to the user.
 
 <Note>
-  Payouts must be enabled for your business in the dashboard settings before using this endpoint.
+  At least one payout method must be active under [Payout Methods](https://dash.payviox.com/payout/methods) in the dashboard before using this endpoint.
 </Note>
 
 <Warning>
-  This endpoint requires a secure API key. Ensure you have sufficient payout balance before calling this endpoint.
+  This endpoint requires your secret key (`sk_live_...`). Call it from your server only, and ensure you have sufficient payout balance before calling this endpoint.
 </Warning>
 
 ## Authentication
 
-This endpoint requires API key authentication. See [Payout API Authentication](/api/payout/authentication) for details.
+This endpoint requires your secret key: a public key (`pk_`) returns `401`. See [Payout API Authentication](/api/payout/authentication) for details.
 
 ```bash
-Authorization: Bearer YOUR_API_KEY
+Authorization: Bearer YOUR_SECRET_KEY
 ```
 
 ## Request Body
@@ -44,7 +44,7 @@ Authorization: Bearer YOUR_API_KEY
 ## Response
 
 <ResponseField name="hash" type="string">
-  Unique hash generated for the payout user. This hash can be used to retrieve payout information later.
+  Secure hash of the payout user, 64 hexadecimal characters. It doesn't change when you add funds. Whoever holds it can withdraw the funds: send it only to the user, or keep it on your server. See [Withdraw funds](/api/payout/withdraw-funds).
 </ResponseField>
 
 ## Example Request
@@ -53,7 +53,7 @@ Authorization: Bearer YOUR_API_KEY
 
 ```bash cURL
 curl https://api.payviox.com/payout/create \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer YOUR_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -X POST \
   -d '{
@@ -66,7 +66,7 @@ curl https://api.payviox.com/payout/create \
 const response = await fetch('https://api.payviox.com/payout/create', {
   method: 'POST',
   headers: {
-    'Authorization': 'Bearer YOUR_API_KEY',
+    'Authorization': 'Bearer YOUR_SECRET_KEY',
     'Content-Type': 'application/json'
   },
   body: JSON.stringify({
@@ -84,7 +84,7 @@ import requests
 
 url = 'https://api.payviox.com/payout/create'
 headers = {
-    'Authorization': 'Bearer YOUR_API_KEY',
+    'Authorization': 'Bearer YOUR_SECRET_KEY',
     'Content-Type': 'application/json'
 }
 
@@ -101,7 +101,7 @@ print(data['hash'])
 ```php PHP
 <?php
 
-$apiKey = 'YOUR_API_KEY';
+$apiKey = 'YOUR_SECRET_KEY';
 $url = 'https://api.payviox.com/payout/create';
 
 $data = [
@@ -134,7 +134,7 @@ http = Net::HTTP.new(uri.host, uri.port)
 http.use_ssl = true
 
 request = Net::HTTP::Post.new(uri)
-request['Authorization'] = 'Bearer YOUR_API_KEY'
+request['Authorization'] = 'Bearer YOUR_SECRET_KEY'
 request['Content-Type'] = 'application/json'
 
 request.body = {
@@ -168,7 +168,7 @@ func main() {
     jsonData, _ := json.Marshal(payload)
     
     req, _ := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
-    req.Header.Set("Authorization", "Bearer YOUR_API_KEY")
+    req.Header.Set("Authorization", "Bearer YOUR_SECRET_KEY")
     req.Header.Set("Content-Type", "application/json")
     
     client := &http.Client{}
@@ -189,7 +189,7 @@ func main() {
 
 ```json Success (201)
 {
-  "hash": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6"
+  "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 }
 ```
 
@@ -206,13 +206,20 @@ func main() {
 
 ```json Insufficient Balance (400)
 {
-  "error": "Insufficient payout balance"
+  "error": "Failed to debit business balance (insufficient funds or concurrent modification)"
 }
 ```
 
 ```json Payouts Disabled (403)
 {
   "error": "Payouts are currently disabled. Please enable them in Settings."
+}
+```
+
+```json Account Suspended (403)
+{
+  "error": "account_suspended",
+  "message": "This Payviox account is suspended: new payments, payouts and withdrawals are blocked. Please contact Payviox support."
 }
 ```
 
@@ -224,7 +231,7 @@ func main() {
 
 ```json Server Error (500)
 {
-  "error": "Internal server error"
+  "error": "Failed to create payout user"
 }
 ```
 
@@ -249,13 +256,13 @@ func main() {
   </Accordion>
 
   <Accordion title="400 — Insufficient Balance">
-    Returned when your business payout balance is too low to cover the requested amount.
+    Returned when your business payout balance is too low to cover the requested amount, or when two requests debited it at the same moment. Nothing was allocated.
 
-    **How to resolve:** Check your payout balance using the [Get Balance](/api/endpoints/get-balance) endpoint before creating payout users, or add funds via the dashboard.
+    **How to resolve:** Check your payout balance using the [Get Balance](/api/endpoints/get-balance) endpoint, add funds under [Payout Balance](https://dash.payviox.com/payout/balance), then retry.
 
     ```json
     {
-      "error": "Insufficient payout balance"
+      "error": "Failed to debit business balance (insufficient funds or concurrent modification)"
     }
     ```
   </Accordion>
@@ -263,7 +270,7 @@ func main() {
   <Accordion title="401 — Unauthorized">
     Returned when the API key is missing or invalid.
 
-    **How to resolve:** Ensure you are sending a valid Secret API Key in the `Authorization: Bearer` header.
+    **How to resolve:** Ensure you are sending your secret key (`sk_live_...`) in the `Authorization: Bearer` header, not your public key.
 
     ```json
     {
@@ -273,9 +280,9 @@ func main() {
   </Accordion>
 
   <Accordion title="403 — Payouts Disabled">
-    Returned when payouts are not enabled for your business.
+    Returned when no payout method is active for your business.
 
-    **How to resolve:** Enable payouts in your [dashboard settings](https://dash.payviox.com/settings).
+    **How to resolve:** Activate at least one method under [Payout Methods](https://dash.payviox.com/payout/methods) in the dashboard.
 
     ```json
     {
@@ -284,14 +291,27 @@ func main() {
     ```
   </Accordion>
 
-  <Accordion title="500 — Server Error">
-    Returned when an unexpected error occurs on the server. No funds are debited if this error occurs.
+  <Accordion title="403 — Account Suspended">
+    Returned when Payviox suspended your account. Nothing is debited.
 
-    **How to resolve:** Retry the request. If the error persists, contact [support](mailto:support@payviox.com).
+    **How to resolve:** Contact [support](mailto:support@payviox.com). Retrying doesn't help.
 
     ```json
     {
-      "error": "Internal server error"
+      "error": "account_suspended",
+      "message": "This Payviox account is suspended: new payments, payouts and withdrawals are blocked. Please contact Payviox support."
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="500 — Server Error">
+    Returned when an unexpected error occurs on the server.
+
+    **How to resolve:** Check the user's balance under **Payout Users** in the dashboard before retrying: this endpoint isn't idempotent. If the error persists, contact [support](mailto:support@payviox.com).
+
+    ```json
+    {
+      "error": "Failed to create payout user"
     }
     ```
   </Accordion>
@@ -314,10 +334,9 @@ This endpoint uses transactional operations to ensure data consistency:
 
 ### Hash Generation
 
-Each payout user receives a unique hash. This hash:
-- Can be used to retrieve payout information
-- Is generated server-side
-- Can be used for hash-based authentication (see [Authentication](/api/payout/authentication#hash-authentication))
+Each payout user has a hash. This hash:
+- Is generated by Payviox and stays the same when you add funds
+- Authenticates the user's withdrawals (see [Authentication](/api/payout/authentication#hash-authentication))
 
 ## Validation Rules
 
@@ -332,7 +351,7 @@ Each payout user receives a unique hash. This hash:
     - Must be a positive integer
     - Minimum: 1 cent
     - Maximum: 100,000,000 cents ($1,000,000.00)
-    - Amount is specified in cents (smallest currency unit)
+    - Amount is specified in US dollar cents
   </Accordion>
 
   <Accordion title="Business Balance">
@@ -342,9 +361,8 @@ Each payout user receives a unique hash. This hash:
   </Accordion>
 
   <Accordion title="Payout Status">
-    - Payouts must be enabled for your business in dashboard settings
-    - If disabled, the endpoint returns a 403 error
-    - Check payout status before attempting to create users
+    - At least one payout method must be active under **Payout Methods** in the dashboard
+    - Otherwise, the endpoint returns a 403 error
   </Accordion>
 </AccordionGroup>
 
@@ -368,7 +386,7 @@ Each payout user receives a unique hash. This hash:
 ## Best Practices
 
 <Tip>
-  **Check Balance First**: Before creating payout users, verify your business has sufficient `payout_balance` to avoid failed requests.
+  **Check Balance First**: Before creating payout users, verify that `payout_balance` from [Get Balance](/api/endpoints/get-balance) covers the amount, to avoid failed requests.
 </Tip>
 
 <Warning>
@@ -376,7 +394,7 @@ Each payout user receives a unique hash. This hash:
 </Warning>
 
 <Tip>
-  **Error Handling**: Always handle the `insufficient balance` error gracefully and inform users when funds are not available.
+  **Error Handling**: Always handle the `Failed to debit business balance` error: the user received nothing until you get a `201`.
 </Tip>
 
 <Note>
@@ -394,23 +412,23 @@ Each payout user receives a unique hash. This hash:
     Learn about hash-based authentication for payout users
   </Card>
   <Card
-    title="Dashboard"
-    icon="chart-line"
-    href="https://dash.payviox.com"
+    title="Withdraw Funds"
+    icon="money-bill-transfer"
+    href="/api/payout/withdraw-funds"
   >
-    Monitor your payout balance and users in the dashboard
+    Let the user withdraw in crypto or PayPal
   </Card>
   <Card
     title="Enable Payouts"
     icon="toggle-on"
-    href="https://dash.payviox.com/settings"
+    href="https://dash.payviox.com/payout/methods"
   >
-    Enable payouts in your business settings
+    Activate a payout method in the dashboard
   </Card>
   <Card
     title="API Playground"
     icon="flask"
-    href="/api/payout/authentication#using-the-api-playground"
+    href="/api/authentication#using-the-api-playground"
   >
     Test API calls directly from your browser
   </Card>

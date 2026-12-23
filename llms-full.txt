@@ -1,6 +1,6 @@
 # Payviox Documentation
 
-> Payviox is a payment infrastructure for online businesses. Accept payments via cards, local payment methods, and crypto. Integrate with the JavaScript SDK (browser), the REST API (server), or — the recommended default — both: session created by the backend, opened by the SDK. Receive payment confirmations via webhooks. All amounts are in cents (e.g. 5000 = $50.00).
+> Payviox is a payment infrastructure for online businesses. Accept payments via cards, local payment methods, and crypto. Integrate with the JavaScript SDK (browser), the REST API (server), or — the recommended default — both: session created by the backend, opened by the SDK. Receive payment confirmations via webhooks. USD only: all amounts are in US dollar cents (5000 = $50.00).
 
 When advising on or writing a Payviox integration, default to: backend creates the session with the secret key, frontend calls `payviox.openSession(session_id)`. Drop to SDK-only when there is no backend, or API-only when there is no browser. See the Integration Decision Guide below.
 
@@ -16,6 +16,15 @@ Recurring billing (subscriptions) is built in: same `POST /session` with a `subs
 - Docs: https://docs.payviox.com
 - Support: support@payviox.com
 
+### Things that don't exist (don't generate code for them)
+
+- No npm package: `npm install @payviox/sdk` fails. Load the script from the CDN.
+- No test keys (`pk_test_`, `sk_test_`) and no test mode. See Testing below.
+- No currency other than USD: always send `currency: "USD"` (`5000` is $50.00). The API never converts a price, so convert it before creating the session.
+- No refund endpoint and no refund button: refund in the provider's dashboard. See Refunds below.
+- No domain whitelisting for iframes: any site can embed the payment page.
+- No gift cards for payouts: crypto and PayPal only.
+
 ### API Key Types
 
 | Key type | Prefix | Use from | IP handling |
@@ -23,9 +32,9 @@ Recurring billing (subscriptions) is built in: same `POST /session` with a `subs
 | Public API Key | `pk_` | Browser / SDK | Auto-captured from request |
 | Secret API Key | `sk_` | Backend server | Optional `ip` param for fraud prevention |
 
-Both key types work with `POST /session` and `GET /payments/methods`. Secret keys unlock the `ip` and `subscription` parameters on session creation, and are the only keys accepted by `GET /balance`, `GET /payment/{session_id}` and the `/subscriptions` endpoints. Test keys use prefix `pk_test_` / `sk_test_`.
+Both key types work with `POST /session` and `GET /payments/methods`. Secret keys unlock the `ip` and `subscription` parameters on session creation, and are the only keys accepted by `GET /balance`, `GET /payment/{session_id}` and the `/subscriptions` endpoints. Keys start with `pk_live_` / `sk_live_`; there are no test keys.
 
-The secret key is displayed in full only once, when generated in the dashboard (Developer > API Keys). Payviox stores only a fingerprint and afterwards shows its last 4 characters (`sk_live_…a1b2`). A lost secret key cannot be shown again: regenerate it, and the previous key stops working immediately.
+The secret key is displayed in full only once, when generated in the dashboard (Developers > API keys). Payviox stores only a fingerprint and afterwards shows its last 4 characters (`sk_live_…a1b2`). A lost secret key cannot be shown again: regenerate it, and the previous key stops working immediately.
 
 Authentication: `Authorization: Bearer YOUR_API_KEY`
 
@@ -56,8 +65,7 @@ In this case, tell the merchant to verify `amount` and `order_id` in the webhook
 
 ### USE SDK iframe mode ONLY IF:
 
-- The user explicitly wants an embedded payment form (no page redirect)
-- AND their domain can be whitelisted in the Payviox dashboard
+- The user explicitly wants an embedded payment form (no page redirect). No domain to declare
 
 ### USE REST API ALONE ONLY IF (no browser in the flow):
 
@@ -71,7 +79,7 @@ Then send the customer to the `checkout_url` returned by `POST /session` yoursel
 
 ### USE REST API with paymentMethodId IF:
 
-- You want to bypass the Payviox payment page and send the customer directly to a specific payment provider (Zen, Nicepay, PayPal, Payssion, Pallapay, Crypto.com)
+- You want to bypass the Payviox payment page and send the customer directly to a specific payment provider (PayPal, Payssion, Zen, PayHot, MixPay, Pallapay)
 - The API returns a `redirect_url` instead of just a `session_id`
 
 ### Decision Summary
@@ -96,19 +104,11 @@ Then send the customer to the `checkout_url` returned by `POST /session` yoursel
 
 ### Installation
 
-CDN (recommended):
 ```html
 <script src="https://sdk.payviox.com/payviox.js"></script>
 ```
 
-NPM:
-```bash
-npm install @payviox/sdk
-```
-
-```javascript
-import Payviox from '@payviox/sdk';
-```
+This is the only way to load the SDK (no npm package). It adds a global `Payviox` class. In React, Vue or any bundled app, append the same script tag, wait for its `onload`, then use `new window.Payviox('pk_live_...')`.
 
 ### Initialization
 
@@ -120,22 +120,22 @@ The constructor takes your public API key (string). The SDK auto-configures the 
 
 Optional second argument `{ checkoutUrl?: string }`: the merchant's active custom checkout domain, e.g. `new Payviox('pk_live_xxx', { checkoutUrl: 'https://pay.yourstore.com' })`. The payment page then opens at `{checkoutUrl}/{session_id}`, SDK API calls go to `{checkoutUrl}/api`, and iframe messages are accepted from that origin. Must be https (else throws `checkoutUrl must be an https URL`); only the origin is kept.
 
-### createSession(sessionParameters, options?) -> Promise<void | string>
+### createSession(sessionParameters, options?) -> Promise<string>
 
-Creates a payment session. Returns `void` if redirect is enabled (page redirects immediately), or a `string` session ID otherwise.
+Creates a payment session and returns its ID. With `redirect: true` the browser is already leaving the page when it resolves.
 
 Not for subscriptions: the SDK uses the public key, and a `subscription` session requires the secret key (the call fails with `subscription_requires_secret_key`). Create subscription sessions server-side, then `openSession(session_id)`.
 
-#### SessionParameters (all required):
+#### SessionParameters (`description`, `paymentMethodId`, `email` and `metadata` are optional):
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `amount` | number | Amount in cents. Min 100 ($1.00). Must equal sum of items. |
-| `currency` | string | ISO currency code: `USD`, `EUR`, `GBP`, etc. |
+| `amount` | number | Amount in US dollar cents. Min 100 ($1.00), max 100000000. Must equal sum of items. |
+| `currency` | string | Always `USD` |
 | `customer` | string | Customer identifier (email or ID) |
-| `description` | string | Human-readable payment description |
-| `paymentMethodId` | string | Payment method ID. Use `stripe_credit` for cards, or get IDs from `getPaymentsMethods()`. |
-| `order_id` | string | Unique order identifier for your business |
+| `description` | string | Human-readable payment description (recommended) |
+| `paymentMethodId` | string | Forces a payment method, e.g. `stripe_credit`. Omit it to let the customer choose. IDs are the keys of `getPaymentsMethods()`. |
+| `order_id` | string | Your order identifier, one per order (duplicates aren't rejected) |
 | `items` | array | Array of `{ name: string, quantity: number, price: number }`. Price is per unit in cents. |
 
 #### PayvioxParameters (optional):
@@ -224,7 +224,7 @@ window.addEventListener('message', (event) => {
 
 #### Direct Provider Redirect:
 
-When `paymentMethodId` is for a redirect-based provider (zen_card, paypal, nicepay_va, etc.), the SDK redirects the customer directly to the provider's page, skipping Payviox's payment page.
+When `paymentMethodId` is for a redirect-based provider (`paypal`, `kakaopay_kr`, `mixpay`, etc.), the SDK redirects the customer directly to the provider's page, skipping Payviox's payment page.
 
 ```javascript
 await payviox.createSession({
@@ -232,7 +232,7 @@ await payviox.createSession({
   currency: 'USD',
   customer: 'customer_123',
   description: 'Premium Plan',
-  paymentMethodId: 'zen_card',
+  paymentMethodId: 'paypal',
   order_id: 'order_' + Date.now(),
   items: [{ name: 'Premium Plan', quantity: 1, price: 5000 }]
 }, { redirect: true });
@@ -257,7 +257,7 @@ payviox.openSession(sessionId);
 
 ### openIframe(sessionId, iframeConfig?) -> void
 
-Opens an iframe for an existing session. Pass `iframeConfig` directly to open a backend-created session; omit it to reuse the config from a previous `createSession(params, { iframeConfig })` call on the same instance. Throws `Iframe target is required` if neither provides an `iframeTarget`. Requires domain whitelisting.
+Opens an iframe for an existing session. Pass `iframeConfig` directly to open a backend-created session; omit it to reuse the config from a previous `createSession(params, { iframeConfig })` call on the same instance. Throws `Iframe target is required` if neither provides an `iframeTarget`. Works from any domain.
 
 ```javascript
 // Recommended: session created server-side
@@ -265,27 +265,30 @@ const { session_id } = await fetch('/api/checkout', { method: 'POST' }).then(r =
 payviox.openIframe(session_id, { iframeTarget: document.getElementById('payment-container') });
 ```
 
-### getPaymentsMethods(filters?) -> Promise<PaymentMethod[]>
+### getPaymentsMethods(filters?) -> Promise<Record<string, PaymentMethod>>
 
-Returns available payment methods, optionally filtered.
+Returns an OBJECT keyed by payment method ID, not an array: use `Object.entries(methods)`, never `methods[0]`, `.find()`, `.forEach()` or `.length`.
 
 ```javascript
 const methods = await payviox.getPaymentsMethods({
   currencies: 'USD',
   countries: 'US'
 });
+for (const [id, method] of Object.entries(methods)) {
+  addButton(method.name, () => startPayment(id)); // id = paymentMethodId
+}
 ```
 
 Filters: `currencies` (string | string[]), `countries` (string | string[]).
 
-Response type:
+Value type (there is no `id` or `type` property):
 ```typescript
 interface PaymentMethod {
-  id: string;        // Use as paymentMethodId
-  name: string;      // Display name
-  type: string;      // "card", "bank_transfer", "wallet", etc.
-  currencies: string[];
-  countries: string[];
+  name: string;                 // Display name
+  image: string;                // Logo URL
+  countries: string[] | null;   // null = everywhere
+  currencies: string[] | null;
+  fees: { static_fees: number; percent_fees: number }; // cents, hundredths of a percent
 }
 ```
 
@@ -304,35 +307,43 @@ Request body:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `amount` | integer | yes | Amount in cents. Min 100. Must equal sum of items. |
-| `currency` | string | yes | ISO currency code |
-| `customer` | string | yes | Customer identifier |
-| `order_id` | string | yes | Unique order ID |
+| `amount` | integer | yes | Amount in US dollar cents. Min 100, max 100000000. Must equal sum of items. |
+| `currency` | string | yes | Always `USD`. The API never converts a price |
+| `customer` | string | yes | Customer identifier. A different value per customer: rate limits count sessions per `customer` |
+| `order_id` | string | yes | Your order ID. Uniqueness isn't enforced |
 | `description` | string | no | Payment description |
 | `items` | array | yes | `[{ name, quantity, price }]` |
 | `metadata` | object | no | Custom key-value pairs |
-| `ip` | string | no | Client IP (secret key only). If provided, IP is validated at payment time. |
-| `email` | string | no | Customer email. When provided, the payment page does not ask the customer for it (receipt email, Stripe Customer, fraud screening). Invalid address → 400. |
+| `ip` | string | no | Customer's IP address (secret key only). ONE address: `CF-Connecting-IP`, or the first of `X-Forwarded-For`, without the `::ffff:` prefix. Never your server's or proxy's address, never the whole header: the payment page then answers 403 to every customer. Leave it out if unsure. |
+| `email` | string | no | Customer email. When provided, the payment page does not ask the customer for it (receipt email, Stripe Customer, fraud screening, `customer_email` of a subscription). Invalid address → 400. |
 | `paymentMethodId` | string | no | If set to a redirect-based provider, response includes `redirect_url`. |
-| `email` | string | no | Customer email. Stored on the session (and on a subscription as `customer_email`). |
 | `subscription` | object | no | Secret key only. `{ "interval": "day"\|"week"\|"month"\|"year", "interval_count": 1 }` — makes the session a subscription signup; `amount` = price per period. See Subscriptions. |
 
 Response (201):
 ```json
-{ "session_id": "a1b2c3d4e5f6..." }
+{ "session_id": "a1b2c3d4e5f6...", "checkout_url": "https://secure.payviox.com/a1b2c3d4e5f6..." }
 ```
 
 With paymentMethodId for redirect provider:
 ```json
-{ "session_id": "a1b2c3d4e5f6...", "redirect_url": "https://provider.com/pay/..." }
+{ "session_id": "a1b2c3d4e5f6...", "checkout_url": "https://...", "redirect_url": "https://provider.com/pay/..." }
 ```
 
 If payment initiation fails:
 ```json
-{ "session_id": "a1b2c3d4e5f6...", "payment_error": { "success": false, "message": "...", "error_type": "..." } }
+{ "session_id": "a1b2c3d4e5f6...", "checkout_url": "https://...", "payment_error": { "success": false, "message": "...", "error_type": "..." } }
 ```
 
-Error responses: 400 (validation), 401 (unauthorized), 429 (rate limited with `retry_after` in seconds).
+Error responses:
+- 400: validation, `{ "field": ["message"] }`.
+- 401: missing, wrong or regenerated key.
+- 403 `account_suspended` (secret key) or `merchant_unavailable` (public key): Payviox suspended the account. Contact support, retrying doesn't help.
+- 5xx or timeout: retry once. No idempotency key: a second call creates another session, and an unused one charges nobody.
+- 429 `rate_limit_exceeded`. `retry_after` isn't reliable at the moment: wait up to 60 minutes.
+
+Rate limits (this endpoint only): by default 10 sessions per `customer` and 50 per IP address in 60 minutes, then a 60-minute block. Rejected requests count. Configurable in Settings > Rate Limits.
+
+Expiry: a session can be paid for 3 hours by default (5 minutes to 7 days, Settings > Session Expiry), then `expired`.
 
 Subscription-specific errors:
 - 403 `{ "error": "subscription_requires_secret_key", "message": "..." }` — `subscription` sent with a pk_ key.
@@ -353,8 +364,8 @@ Response (200): Object where keys are payment method IDs:
 ```json
 {
   "stripe_credit": {
-    "name": "Credit Card (Stripe)",
-    "image": "https://cdn.payviox.com/images/stripe.png",
+    "name": "Credit Card",
+    "image": "https://img.payviox.com/payment-method/creditcard.svg",
     "countries": null,
     "currencies": null,
     "fees": { "static_fees": 30, "percent_fees": 290 }
@@ -373,11 +384,13 @@ Response (200):
 { "balance": 1500000, "payout_balance": 500000 }
 ```
 
-Both values in cents. `balance` is prepaid credit: Payviox fees are taken from it for every payment. A negative `balance` is the amount owed to Payviox (`-18879` = $188.79 due), charged on the 1st of each month to the card saved in the dashboard (Balance → Automatic debit, card processing fees added; failed debits retried 3 and 7 days later, payments never interrupted), or settled by a deposit (Balance → Deposit). Without a saved card, the dashboard and the merchant's Discord/Slack/Telegram notification channels warn when it covers less than about a week of fees. `payout_balance` is a separate balance, used for payouts.
+Both values in cents. `balance` is prepaid credit: Payviox fees are taken from it for every payment. A negative `balance` is the amount owed to Payviox (`-18879` = $188.79 due), charged on the 1st of each month to the card saved in the dashboard (Dashboard > Billing, card processing fees added; failed debits retried 3 and 7 days later, payments never interrupted), or settled by a deposit (Dashboard > Billing). Without a saved card, the dashboard and the merchant's Discord/Slack/Telegram notification channels warn when it covers less than about a week of fees. `payout_balance` is a separate balance, used for payouts.
 
 ### GET /payment/{session_id} — Get Payment Details
 
-Requires secret API key. Returns status, `amount`, `fees`, `net_amount`, currency, order_id, customer, items, metadata, `payment_method` + `provider`, `customer_details`, `payment_details` (card brand/last4…), ip, country. 404 if the session isn't yours.
+Requires secret API key. Returns status, `amount`, `fees`, `net_amount`, currency, order_id, customer, items, metadata, `payment_method` + `provider`, `customer_details`, `payment_details` (card brand/last4…), ip, country, `stripe_payment_intent`, `stripe_customer`. 404 if the session isn't yours.
+
+`amount` = what the customer pays (`net_amount` + `fees`). `net_amount` = your price as sent to `POST /session`, always present even if nothing was paid; it isn't what lands on your account. `status`: `succeeded`, `pending_review`, `declined`, `refunded`, `expired`, `incomplete`, `failed`, `pending`, `processing` or `null`.
 
 ### Subscriptions API (secret key only)
 
@@ -433,17 +446,17 @@ Subscription object:
 
 ## Payout API Reference
 
-The Payout API lets you allocate funds to users who can then withdraw via gift cards, crypto, PayPal, etc.
+The Payout API lets you allocate funds to users who can then withdraw in crypto (BTC, ETH, USDT on ERC20) or to a PayPal account. Activate at least one method in Dashboard > Payout Methods first, and fund the balance in Dashboard > Payout Balance (no API for it).
 
 ### POST /payout/create — Create or Fund Payout User
 
-Auth: `Authorization: Bearer YOUR_API_KEY` (secret key)
+Auth: `Authorization: Bearer sk_live_...` (secret key only)
 
 Request body:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `email` | string | yes | Payout user email (unique per business) |
+| `email` | string | yes | Payout user email |
 | `amount` | integer | yes | Amount in cents to allocate (debited from your payout_balance) |
 
 Response (201):
@@ -451,19 +464,32 @@ Response (201):
 { "hash": "a1b2c3d4e5f6..." }
 ```
 
-The hash is used by the payout user to access their funds. If the email already exists, the amount is added to their existing balance.
+The hash (64 hex characters) gives access to the funds and doesn't change when you add funds. If the email already exists, the amount is added to their existing balance: the call isn't idempotent.
 
-Errors: 400 (validation / insufficient balance), 401 (unauthorized), 403 (payouts disabled).
+Errors: 400 (validation, or `Failed to debit business balance (insufficient funds or concurrent modification)`), 401 (unauthorized, or a pk_ key), 403 (no active payout method, or `account_suspended`), 500 (check the user's balance before retrying).
 
 ### Payout User Authentication
 
 Payout users authenticate with their hash via: `X-Payout-Hash: HASH` header (recommended), or `payout_hash` in body/query.
 
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /payout/{hash}` (no header) | `{ email, amount (cents), status, payout_methods: [{ name_id: "paypal" or "okx", min_amount, max_amount (cents), total_fees }] }`. 404 if unknown |
+| `POST /payout/paypal/request` | Body `{ amount: 25 (DOLLARS), paypal_email }` → 201 `{ success, data: { order_id, amount, fees, net_amount, status: "pending_admin" } }`. Reviewed before it is sent |
+| `GET /payout/paypal/requests` | `{ requests: [{ order_id, amount_usd, status, admin_note, … }] }` |
+| `GET /crypto/currencies` | `{ currencies: [{ code, chain, min_withdrawal_usd, withdrawal_fee_usd, … }] }` |
+| `GET /crypto/estimate-fees?amount=25&currency=USDT` | Amount in DOLLARS → `{ fees_usd, net_usd }` |
+| `POST /crypto/validate-address` | Body `{ address, currency, chain }` → 200 `{ valid, message }`, also when invalid |
+| `POST /crypto/withdraw` | Body `{ amount: 2500 (CENTS), currency, chain (from /crypto/currencies), to_address }` → 201 |
+| `GET /crypto/withdrawals` | `{ withdrawals: [{ withdrawal_id, status, usd_amount, blockchain_tx_hash, … }] }` |
+
+Send `X-Idempotency-Key` with withdrawals and reuse it on retry. Rate limits per IP address, on one shared counter: 10/min for `GET /payout/{hash}`, 5/min for the two withdrawal endpoints. Errors: `{ success: false, error, error_type }` (`insufficient_balance`, `amount_below_minimum`, `amount_above_maximum`, `invalid_address`, `validation_error`), 403 `No payout methods available`, 403 with `code: "merchant_unavailable"` when the account is suspended.
+
 ---
 
 ## Payment Webhooks
 
-Payviox sends HTTP POST webhooks to your configured URL when payment events occur. Configure in Dashboard > Developers > Webhooks (URL, token, subscribed events).
+Payviox sends HTTP POST webhooks to your configured URL when payment events occur. Configure in Dashboard > Developers > Webhooks (URL, subscribed events: only `succeeded` by default). The webhook token is in Developers > API keys, "IPN key (webhooks)".
 
 ### Event Types
 
@@ -471,8 +497,8 @@ Payviox sends HTTP POST webhooks to your configured URL when payment events occu
 |-------|---------|--------|
 | `succeeded` | Payment completed | Fulfill the order |
 | `pending_review` | Flagged for fraud review | Do NOT fulfill yet — wait for succeeded or declined |
-| `declined` | Declined by fraud prevention | Customer auto-refunded. Do not fulfill. |
-| `refunded` | Refund processed | Handle refund logic |
+| `declined` | Declined by fraud prevention | Do not fulfill. Not always refunded: see Refunds |
+| `refunded` | Full refund at the provider (opt-in; not sent for Stripe, PayPal and others: see Refunds) | Handle refund logic |
 | `expired` | Session expired without payment | Optional cleanup |
 | `incomplete` | Crypto payment underpaid (opt-in event; includes `amount_remaining` in cents) | Do NOT fulfill — wait for succeeded |
 | `subscription_payment_failed` | Subscription renewal charge failed (opt-in; includes `failure_reason`, e.g. `insufficient_funds`, `authentication_required`). One per cycle; Stripe retries | Notify the customer, apply your grace policy |
@@ -485,7 +511,7 @@ Payviox sends HTTP POST webhooks to your configured URL when payment events occu
   "amount": 10000,
   "currency": "USD",
   "fees": 350,
-  "metadata": { "integration_session_id": "sess_abc123" },
+  "metadata": { "integration_session_id": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6" },
   "type": "succeeded",
   "provider": "stripe",
   "order_id": "order_123456",
@@ -517,7 +543,7 @@ Subscription payments (signup once the subscription exists, and every renewal) a
 
 `cycle`: 1 = signup, 2+ = renewals. Each renewal is a new session: `succeeded` with `order_id` = `{signup order_id}-{cycle}` (e.g. `order_12345-2`), signup `metadata` included, no fraud review. Not present on `pending_review`/`declined`/`expired` of a signup session (the subscription is created when the first payment succeeds).
 
-The `payment_method` field is the method actually used, without its provider prefix — read it together with `provider` (`credit`, `apple_pay`, `wechat_pay` with `stripe`; `bitcoin`, `usdt_trc20` with `uniwire`; `pix_br` with `payssion`). The `customer` object is optional and only present when data was collected by the provider. The `fees` field represents additional fees the customer pays on top of the amount.
+The `payment_method` field is the method actually used, without its provider prefix — read it together with `provider` (`credit`, `apple_pay`, `wechat_pay` with `stripe`; `bitcoin`, `usdt_trc20` with `uniwire`; `pix_br` with `payssion`). The `customer` object is optional and only present when data was collected by the provider. The `fees` field represents additional fees the customer pays on top of the amount. `amount` is the price you set, in USD cents. `currency` can be lowercase (`usd` with Stripe): compare it case-insensitively. `metadata.integration_session_id` is the `session_id`.
 
 ### Signature Verification
 
@@ -528,7 +554,9 @@ const crypto = require('crypto');
 
 function verifySignature(rawBody, signature, webhookToken) {
   const computed = crypto.createHmac('sha256', webhookToken).update(rawBody).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(signature));
+  const expected = Buffer.from(computed);
+  const received = Buffer.from(signature || '');
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received);
 }
 ```
 
@@ -555,14 +583,37 @@ function verifySignature($rawBody, $signature, $webhookToken) {
 
 - Always verify signature before processing
 - Return 200 OK immediately, process asynchronously
-- Implement idempotency using `order_id` + `type`
+- Implement idempotency using `metadata.integration_session_id` + `type`. Not `order_id` + `type`: an order can have several sessions, and a second paid one must be refunded
+- Events can arrive out of order (retries up to 30 min): a late `pending_review` must not overwrite a final status
 - Never fulfill orders with `pending_review` status — wait for final event
+
+---
+
+## Refunds
+
+No refund endpoint and no refund button: the money is on the merchant's own provider account, so refund there. For Stripe, find the payment with `stripe_payment_intent` from `GET /payment/{session_id}`; for PayPal, the transaction's custom ID is the `session_id`.
+
+`refunded` webhook (opt-in) after a refund made at the provider:
+- Sent for a full refund: WHOP, PayPlug, Unlimit, Paymennt, Coinflow, Centrobill, Oceanpayment, Morune. When the provider marks the payment refunded: PayHot, NOWPayments, Ecommpay, Fride.
+- NEVER sent: Stripe, PayPal, Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider. The merchant updates the order itself.
+- Same payload as `succeeded` with the original `amount`.
+
+`declined` payments (fraud prevention):
+- Stripe card, Apple Pay, Google Pay, Link: authorization canceled, nothing charged.
+- WHOP: authorization canceled or automatic refund.
+- Stripe local methods (iDEAL, Bancontact, BLIK…) and every other provider: the customer WAS charged, the merchant must refund at the provider.
+
+---
+
+## Testing
+
+No test keys: connect Stripe test-mode keys and the test-mode webhook signing secret in Dashboard > Providers > Stripe, with a test-mode Stripe endpoint `https://api.payviox.com/payment/stripe/webhook` (`payment_intent.*` events). Keep the same `pk_live_`/`sk_live_` Payviox keys. Cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` declined, `4000 0000 0000 9995` insufficient funds. Test payments count in statistics and Payviox fees. Do it before going live: real customers can't pay with Stripe meanwhile. Other providers: PayHot sandbox key, otherwise a small real payment, then refund it. Webhook handler: Developers > Webhooks > Send test.
 
 ---
 
 ## Payout Webhooks
 
-Separate URL and token from payment webhooks. Configure in Dashboard > Payout > Webhooks.
+Separate URL and token from payment webhooks. Configure in Dashboard > Payout Developers.
 
 ### Event Types
 
@@ -571,9 +622,9 @@ Separate URL and token from payment webhooks. Configure in Dashboard > Payout > 
 | `payout.created` | Payout order created |
 | `payout.processing` | Payout being sent |
 | `payout.succeeded` | Payout delivered |
-| `payout.failed` | Payout failed |
-| `payout.rejected` | Payout rejected (may include `reason` field) |
-| `payout.reversed` | Previously succeeded payout reversed afterwards; funds returned to payout balance (may include `reason` field). Only event that can follow `payout.succeeded` — roll back any credit granted on success. |
+| `payout.failed` | Payout failed. The balance isn't always restored automatically: check `GET /payout/{hash}` before anything else |
+| `payout.rejected` | Payout rejected, funds back in the recipient's balance (may include `reason` field) |
+| `payout.reversed` | Previously succeeded payout reversed afterwards; funds back in the recipient's balance (may include `reason` field). Only event that can follow `payout.succeeded` — roll back any credit granted on success. |
 
 ### Payload Structure
 
@@ -631,8 +682,8 @@ See the Subscriptions section for prerequisites (Stripe webhook events).
 
 1. Receive payments via SDK or API
 2. Call `POST /payout/create` with seller's email and amount
-3. Seller receives hash to access payout page
-4. Seller withdraws via PayPal, crypto, or gift cards
+3. Store the returned hash on your server, tied to the seller's account
+4. Seller withdraws in crypto or PayPal from your own screen, built on the payout user endpoints
 5. Payout webhook `payout.succeeded` fires → confirm delivery
 
 ### Error Handling
@@ -700,11 +751,11 @@ Serve the payment page from the merchant's own subdomain (e.g. `pay.yourstore.co
 3. Wait for Active. Statuses: Waiting for DNS (no CNAME or wrong target — message says which), Issuing certificate, Active, Error (certificate failed: check DNS only / CAA, then Check now). A proxied Cloudflare record usually shows Waiting for DNS ("No CNAME record found"). The tab refreshes every 15 s while open; background checks every 10 min for 72 h; "Check now" forces a check.
 
 ### Use once Active
-- No SDK: use `checkout_url` from `POST /session`, which becomes `https://pay.yourstore.com/{session_id}` once the domain is active (or replace the host yourself; redirect or iframe). Standalone iframe listeners must check `event.origin === 'https://pay.yourstore.com'`. Iframe domain whitelisting still applies to the embedding site.
+- No SDK: use `checkout_url` from `POST /session`, which becomes `https://pay.yourstore.com/{session_id}` once the domain is active (or replace the host yourself; redirect or iframe). Standalone iframe listeners must check `event.origin === 'https://pay.yourstore.com'`.
 - SDK: `new Payviox('pk_...', { checkoutUrl: 'https://pay.yourstore.com' })`; the recommended pattern is unchanged (backend `POST /session` with sk_ on api.payviox.com, then `openSession(session_id)`).
 - SDK script also served at `https://pay.yourstore.com/sdk.js` (same SDK as the CDN, always current).
 - CSP: add the subdomain to `frame-src` (iframe), `script-src` (sdk.js), `connect-src` (SDK with checkoutUrl calls `{checkoutUrl}/api`); keep secure.payviox.com for rollback.
-- Unchanged: server-side `sk_` calls stay on `https://api.payviox.com`; webhooks unchanged; customer IP preserved (`ip` param and fraud checks work); test and live sessions both work. Subscription `management_url` uses the custom domain while active (the token also works on secure.payviox.com). `secure.payviox.com` keeps working.
+- Unchanged: server-side `sk_` calls stay on `https://api.payviox.com`; webhooks unchanged; customer IP preserved (`ip` param and fraud checks work). Subscription `management_url` uses the custom domain while active (the token also works on secure.payviox.com). `secure.payviox.com` keeps working.
 
 ### Limits
 Subdomains only; one domain per business; a domain can belong to only one business; the whole subdomain is dedicated to the checkout. To switch back, change the integration and keep the domain connected. Remove domain = stops serving immediately (switch integrations back first; already-sent links on the subdomain, including emailed management_url, break).
@@ -717,11 +768,10 @@ These providers support skipping the Payviox payment page when `paymentMethodId`
 
 | Provider | Example IDs |
 |----------|-------------|
-| Zen | `zen_card`, `zen_blik` |
-| Nicepay | `nicepay_va`, `nicepay_ewallet` |
 | PayPal | `paypal` |
-| Payssion | Various local methods |
-| Pallapay | Crypto |
-| Crypto.com | `cryptocom` |
+| Payssion | `kakaopay_kr`, `bancontact_be`, `gcash_ph` |
+| Zen | `PCL_BLIK_REDIRECT` |
+| PayHot | `payhot_card` |
+| MixPay, Pallapay (crypto) | `mixpay`, `pallapay` |
 
 Use `GET /payments/methods` to discover available IDs for your account.

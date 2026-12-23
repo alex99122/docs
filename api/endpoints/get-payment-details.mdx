@@ -1,7 +1,7 @@
 ---
 title: 'Get Payment Details'
 openapi: 'GET /payment/{session_id}'
-description: 'Retrieve detailed information about a specific payment'
+description: 'Retrieve a payment by session_id with your secret key: status, amount paid by the customer, fees, net_amount (your price, before the fees added for the customer), order_id, items, metadata, payment method, provider, customer and card details, Stripe PaymentIntent ID'
 ---
 
 ## Overview
@@ -37,23 +37,25 @@ Authorization: Bearer sk_live_xxxxxxxxxxxx
 </ResponseField>
 
 <ResponseField name="status" type="string">
-  Current payment status: `succeeded`, `failed`, `pending`, `processing`, `pending_review`, `declined`, `expired`, or `null` if no payment attempt was made.
+  Current payment status: `succeeded`, `pending_review`, `declined`, `refunded`, `expired`, `incomplete` (underpaid crypto payment), `failed`, `pending`, `processing`, or `null` if no payment attempt was made. A refund only shows here if Payviox was told about it: see [Refunds](/guides/refunds#how-you-find-out-a-payment-was-refunded).
 </ResponseField>
 
 <ResponseField name="amount" type="integer" required>
-  Gross amount in cents (what the customer pays).
+  What the customer pays, in cents: your price (`net_amount`) plus `fees`. Equal to your price while `fees` is `null`.
 </ResponseField>
 
 <ResponseField name="fees" type="integer">
-  Total fees in cents (Payviox + provider + addons). `null` if the payment has not been completed yet.
+  Fees added to your price for the customer, in cents. `null` until they're calculated, when the customer picks a payment method.
 </ResponseField>
 
 <ResponseField name="net_amount" type="integer">
-  Net amount in cents (`amount - fees`). This is what your business receives. `null` if the payment has not been completed yet.
+  Your price in cents: the `amount` you sent when you created the session, before the fees added for the customer. Always present, even if nothing was paid: check `status`.
+
+  It isn't what lands on your account. The provider takes its own fees from the payment, and Payviox takes its fees from your [balance](/api/endpoints/get-balance).
 </ResponseField>
 
 <ResponseField name="currency" type="string" required>
-  Three-letter ISO currency code (e.g., `USD`).
+  Always `USD`.
 </ResponseField>
 
 <ResponseField name="order_id" type="string">
@@ -121,6 +123,14 @@ Authorization: Bearer sk_live_xxxxxxxxxxxx
       Card details (only present when `type` is `card`): `brand`, `last4`, `exp_month`, `exp_year`, `country`.
     </ResponseField>
   </Expandable>
+</ResponseField>
+
+<ResponseField name="stripe_payment_intent" type="string">
+  Stripe payments only: ID of the PaymentIntent (`pi_...`) on your Stripe account. Use it to find the payment in Stripe, for example to [refund it](/guides/refunds). `null` for other providers.
+</ResponseField>
+
+<ResponseField name="stripe_customer" type="string">
+  Stripe payments only: ID of the Stripe Customer (`cus_...`), if there is one.
 </ResponseField>
 
 <ResponseField name="ip" type="string">
@@ -289,6 +299,8 @@ func main() {
       "country": "FR"
     }
   },
+  "stripe_payment_intent": "pi_3QXyZ1AbCdEfGhIj0KlMnOpQ",
+  "stripe_customer": "cus_RabcDEF123456",
   "ip": "203.0.113.42",
   "country": "FR",
   "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
@@ -301,7 +313,7 @@ func main() {
   "status": null,
   "amount": 10000,
   "fees": null,
-  "net_amount": null,
+  "net_amount": 10000,
   "currency": "USD",
   "order_id": "order_12345",
   "customer": "customer_abc123",
@@ -321,6 +333,8 @@ func main() {
   "created_at": "2026-05-04T10:30:00.000000Z",
   "customer_details": null,
   "payment_details": null,
+  "stripe_payment_intent": null,
+  "stripe_customer": null,
   "ip": null,
   "country": null,
   "user_agent": null
