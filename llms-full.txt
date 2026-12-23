@@ -20,7 +20,7 @@ Recurring billing (subscriptions) is built in: same `POST /session` with a `subs
 
 - No npm package: `npm install @payviox/sdk` fails. Load the script from the CDN.
 - No test keys (`pk_test_`, `sk_test_`) and no test mode. See Testing below.
-- No currency other than USD: `currency: "EUR"` isn't rejected or converted, `5000` charges $50.00.
+- No currency other than USD: always send `currency: "USD"` (`5000` is $50.00). The API never converts a price, so convert it before creating the session.
 - No refund endpoint and no refund button: refund in the provider's dashboard. See Refunds below.
 - No domain whitelisting for iframes: any site can embed the payment page.
 - No gift cards for payouts: crypto and PayPal only.

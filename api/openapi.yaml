@@ -55,7 +55,7 @@ components:
           type: string
           maxLength: 3
           description: >-
-            Always `USD`. Another currency isn't rejected or converted: the amount is charged in US dollars.
+            Always `USD`. The API never converts a price: convert it to US dollars before creating the session.
           example: USD
         customer:
           type: string
