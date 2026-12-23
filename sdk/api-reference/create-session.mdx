@@ -43,7 +43,7 @@ Object containing payment session details.
   ```
 
   <Warning>
-  Payviox charges in US dollars only and doesn't convert or reject another currency: `amount: 5000` with `currency: 'EUR'` charges **$50.00**, not €50.00. Convert your prices to USD first.
+  **USD only.** Always send `currency: 'USD'`: `amount: 5000` is **$50.00**. Payviox never converts a price, so convert yours to USD first.
   </Warning>
   </ParamField>
   

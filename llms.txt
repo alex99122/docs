@@ -6,7 +6,7 @@ RECOMMENDED INTEGRATION: create the payment session from the backend with the se
 
 Two variations: SDK on its own with `createSession()` and the public key (`pk_`) when there is no backend, or when iframe mode is needed; REST API on its own when there is no browser in the flow (backend service, mobile app backend, non-JS stack, emailed payment link) — then send the customer to the `checkout_url` returned by `POST /session` (`https://secure.payviox.com/{session_id}`, or the merchant's own subdomain when a custom checkout domain is active).
 
-USD only: all amounts are in US dollar cents, and another `currency` is neither rejected nor converted (EUR 5000 charges $50.00). There are no test keys (`pk_test_`) and no npm package. Payments are confirmed asynchronously via webhooks with HMAC-SHA256 signature verification — the redirect back to the merchant site is not a confirmation.
+USD only: always send `currency: "USD"`. All amounts are in US dollar cents (`5000` is $50.00) and the API never converts a price. There are no test keys (`pk_test_`) and no npm package. Payments are confirmed asynchronously via webhooks with HMAC-SHA256 signature verification — the redirect back to the merchant site is not a confirmation.
 
 Recurring billing: add a `subscription` object (`interval`, `interval_count`) to `POST /session` with the secret key; the customer pays the first period on the payment page, then renewals are charged by Stripe Billing on the merchant's own Stripe account (card, Apple Pay, Google Pay only).
 

@@ -92,7 +92,7 @@ If you serve the checkout from your own subdomain, the page is at `https://pay.y
 
 ## Currency
 
-Every amount is in **US dollar cents**, whatever currency you send. The API doesn't convert: convert your prices to USD before creating a session.
+Every amount is in **US dollar cents**: always send `"currency": "USD"`. The API never converts a price, so convert yours to USD before creating a session.
 
 ## Support
 

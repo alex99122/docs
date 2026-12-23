@@ -80,7 +80,7 @@ The `createSession()` method accepts two parameter objects:
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `amount` | `number` | ✅ Required | Payment amount in US dollar cents. Example: `5000` = $50.00. Minimum `100` ($1.00), maximum `100000000` ($1,000,000.00). |
-| `currency` | `string` | ✅ Required | Always `'USD'`. The customer is charged in US dollars whatever you send: `5000` with `'EUR'` charges $50.00, not €50.00. |
+| `currency` | `string` | ✅ Required | Always `'USD'`: `5000` is $50.00. Payviox never converts a price, so convert yours to USD first. |
 | `customer` | `string` | ✅ Required | Customer identifier. Can be an email, customer ID, or any unique identifier. Example: `'customer_abc123'` or `'user@example.com'` |
 | `description` | `string` | Recommended | Human-readable description of the payment. Example: `'Premium subscription - Monthly'` |
 | `paymentMethodId` | `string` | Optional | Forces a specific payment method. Use `'stripe_credit'` for card payments, or omit it to let the customer choose on the payment page. Get available methods with `getPaymentsMethods()`. |

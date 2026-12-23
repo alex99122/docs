@@ -308,7 +308,7 @@ Request body:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `amount` | integer | yes | Amount in US dollar cents. Min 100, max 100000000. Must equal sum of items. |
-| `currency` | string | yes | Always `USD`. Anything else is charged in USD, without conversion or error |
+| `currency` | string | yes | Always `USD`. The API never converts a price |
 | `customer` | string | yes | Customer identifier. A different value per customer: rate limits count sessions per `customer` |
 | `order_id` | string | yes | Your order ID. Uniqueness isn't enforced |
 | `description` | string | no | Payment description |
