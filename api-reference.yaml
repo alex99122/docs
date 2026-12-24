@@ -50,7 +50,10 @@ components:
           description: Three-letter ISO currency code (e.g., USD)
         customer:
           type: string
-          description: Customer identifier (email, customer ID, or unique identifier)
+          description: >-
+            Your unique identifier for this customer. It selects the saved cards the payment page
+            can show, so take it from the account logged in on your server, never from the
+            request body, and never send one value shared by several customers.
         order_id:
           type: string
           description: Your unique order identifier
