@@ -37,7 +37,7 @@ Authentication: `Authorization: Bearer YOUR_API_KEY`
 
 This is the ideal Payviox integration. Use it whenever the customer is in a browser AND the merchant has any backend.
 
-1. Backend calls `POST /session` with the SECRET key (`sk_`), computing `amount` from its own data (cart, invoice, DB) — never from a value sent by the browser. It can pass `ip` for fraud prevention.
+1. Backend calls `POST /session` with the SECRET key (`sk_`), computing `amount` from its own data (cart, invoice, DB) — never from a value sent by the browser. It can pass `ip` for fraud prevention. `customer` and `email` also come from the account logged in on the server, never from the request body: they select the saved cards and contact details the payment page can show. For a guest, send a server-generated ID per visitor (never one shared value) and no `email`. Sessions created with a public key never show saved cards.
 2. Backend returns `session_id` to the frontend.
 3. Frontend calls `new Payviox('pk_...').openSession(session_id)` — the SDK redirects the customer to the payment page.
 4. Payment is confirmed by the webhook, not by the customer returning to the site.
