@@ -1,11 +1,11 @@
 ---
 title: 'Authentication'
-description: 'Authenticate API requests using Bearer tokens. Public key (pk_) for client-side SDK, secret key (sk_) for server-side with optional IP fraud prevention. The secret key is shown only once, when generated, and must be regenerated if lost. Covers test vs live modes and API playground usage'
+description: 'Authenticate API requests using Bearer tokens. Public key (pk_) for client-side SDK, secret key (sk_) for server-side with optional IP fraud prevention. The secret key is shown only once, when generated, and must be regenerated if lost. Also covers 401 and 403 errors, testing (no test keys: a payment is a test when the provider is connected with its own test keys) and API playground usage'
 ---
 
 ## API Key Authentication
 
-All API requests must be authenticated using your API key. You can find your API keys in the [Payviox Dashboard](https://dash.payviox.com) under the Developer section. The secret key is displayed in full only once, when you generate it: copy it straight into your server's configuration.
+All API requests must be authenticated using your API key. You can find your API keys in the [Payviox Dashboard](https://dash.payviox.com) under **Developers** > **API keys**. The secret key is displayed in full only once, when you generate it: copy it straight into your server's configuration.
 
 <Warning>
   **Keep your API keys secure!** Never share your Secret API Key in publicly accessible areas such as GitHub, client-side code, and so forth.
@@ -49,7 +49,15 @@ Payviox provides two types of API keys for different integration scenarios:
   When using the **Secret API Key**, you can optionally provide the end-user's IP address using the `ip` parameter in the Create Session request. If provided, this IP will be validated when the user completes payment to prevent fraud.
 </Note>
 
+## No test keys
+
+Payviox has one pair of keys per account, `pk_live_...` and `sk_live_...`. **There are no `pk_test_` or `sk_test_` keys and no test mode to switch on.** Whether money moves depends on how the payment **provider** is connected: with your Stripe **test-mode** keys, the same Payviox keys create test payments. See [Test your integration](/guides/testing).
+
 ## Using the API Playground
+
+<Warning>
+  The playground calls the real API with your real key: a session you create there is a real session, which can be paid. Prefer your public key, and never paste your secret key on a shared screen.
+</Warning>
 
 Each endpoint in this documentation includes an interactive playground where you can test API calls directly from your browser.
 
@@ -92,7 +100,7 @@ Authorization: Bearer sk_live_xxxxxxxxxxxx
 </CodeGroup>
 
 <Tip>
-  Public keys typically start with `pk_` and Secret keys with `sk_`. Both work with Create Session and Get Payment Methods, but Secret keys unlock additional parameters like `ip` and `subscription`. Balance, payment details and subscription endpoints accept the Secret key only.
+  Public keys start with `pk_live_` and Secret keys with `sk_live_`. Both work with Create Session and Get Payment Methods, but Secret keys unlock additional parameters like `ip` and `subscription`. Balance, payment details and subscription endpoints accept the Secret key only.
 </Tip>
 
 ## Example Request
@@ -250,7 +258,7 @@ puts JSON.parse(response.body)
 ### Getting Your API Keys
 
 1. Log in to your [Payviox Dashboard](https://dash.payviox.com)
-2. Navigate to **Developer** > **API Keys**
+2. Navigate to **Developers** > **API keys**
 3. Get your keys:
    - **Public API Key**: For frontend/SDK integration. You can copy it at any time.
    - **Secret API Key**: For backend/server-side integration. It is displayed in full **only once**, right after you generate it. Copy it then and store it in your server's environment variables or secret manager.
@@ -267,10 +275,10 @@ If your API key has been compromised, you can regenerate it from the dashboard:
 
 <Steps>
   <Step title="Access Developer Settings">
-    Go to **Developer** > **API Keys** in your dashboard
+    Go to **Developers** > **API keys** in your dashboard
   </Step>
   <Step title="Regenerate Key">
-    Click **Regenerate API Key**
+    Click **Regenerate** next to the key
   </Step>
   <Step title="Copy the New Key">
     A new secret key is displayed only once: copy it before leaving the page
@@ -294,7 +302,9 @@ If authentication fails, you'll receive the following response:
 }
 ```
 
-This error is returned when the `Authorization` header is missing, the API key is invalid, or the API key has been regenerated. Check your API key and try again.
+This error (HTTP `401`) is returned when the `Authorization` header is missing, the API key is invalid, or the API key has been regenerated. It's also what you get when you call an endpoint reserved for the Secret key with your Public key.
+
+If your Payviox account is suspended, the key is accepted but new sessions and payouts are refused with an HTTP `403`: `account_suspended` with your Secret key, `merchant_unavailable` with your Public key. See [Create Session errors](/api/endpoints/create-session#error-responses).
 
 ## Best Practices
 
@@ -302,8 +312,8 @@ This error is returned when the `Authorization` header is missing, the API key i
   <Card title="Use Environment Variables" icon="lock">
     Store your API keys in environment variables, never hardcode them
   </Card>
-  <Card title="Different Keys for Different Environments" icon="server">
-    Use separate API keys for development, staging, and production
+  <Card title="Keep Staging Away from Live Keys" icon="server">
+    A payment made from staging with your live provider keys is a real payment. See [Test your integration](/guides/testing)
   </Card>
   <Card title="Rotate Keys Regularly" icon="rotate">
     Periodically regenerate your API keys for enhanced security

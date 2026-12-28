@@ -1,0 +1,365 @@
+---
+title: 'Withdraw Funds'
+description: 'Endpoints for payout users, authenticated with the X-Payout-Hash header: GET /payout/{hash} (balance, methods), GET /crypto/currencies, GET /crypto/estimate-fees, POST /crypto/validate-address, POST /crypto/withdraw (amount in cents), GET /crypto/withdrawals, POST /payout/paypal/request (amount in dollars), GET /payout/paypal/requests. Limits, errors and idempotency'
+---
+
+## Overview
+
+Once you've [allocated funds to a payout user](/api/payout/create-payout-user), these endpoints let the user withdraw them in **crypto** (BTC, ETH, USDT on ERC20) or to a **PayPal** account. Build your own withdrawal screen on top of them.
+
+| Endpoint | Purpose |
+|---|---|
+| [`GET /payout/{hash}`](#get-the-balance-and-payout-methods) | Balance, payout methods, limits and fees |
+| [`GET /crypto/currencies`](#list-crypto-currencies) | Currencies, networks and prices |
+| [`GET /crypto/estimate-fees`](#estimate-crypto-fees) | Fees for an amount |
+| [`POST /crypto/validate-address`](#validate-an-address) | Check the format of a wallet address |
+| [`POST /crypto/withdraw`](#withdraw-in-crypto) | Withdraw in crypto |
+| [`GET /crypto/withdrawals`](#list-crypto-withdrawals) | Crypto withdrawals of the user |
+| [`POST /payout/paypal/request`](#withdraw-to-paypal) | Withdraw to PayPal |
+| [`GET /payout/paypal/requests`](#list-paypal-withdrawals) | PayPal withdrawals of the user |
+
+<Warning>
+  **Two units.** `POST /crypto/withdraw` takes `amount` in **cents** (`2500` = $25.00). `POST /payout/paypal/request` and `GET /crypto/estimate-fees` take `amount` in **dollars** (`25` = $25.00).
+</Warning>
+
+## Authentication
+
+Send the hash returned by `POST /payout/create` in the `X-Payout-Hash` header. `GET /payout/{hash}` is the exception: the hash is in the URL and no header is needed. See [Hash authentication](/api/payout/authentication#hash-authentication).
+
+```bash
+X-Payout-Hash: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+```
+
+You can call these endpoints from the user's browser or from your server. In both cases, only use the hash for the signed-in user it belongs to: whoever holds it can withdraw the funds. From your server, all your users share the same [rate limits](#rate-limits).
+
+## Get the balance and payout methods
+
+`GET /payout/{hash}`
+
+```bash
+curl https://api.payviox.com/payout/a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+```
+
+```json Response (200)
+{
+  "email": "user@example.com",
+  "amount": 10000,
+  "status": "active",
+  "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "success_url": "https://yourstore.com/success",
+  "failure_url": "https://yourstore.com/failure",
+  "site_url": "https://yourstore.com",
+  "payout_methods": [
+    {
+      "name_id": "paypal",
+      "route_id": "paypal",
+      "full_name": "PayPal",
+      "description": "PayPal payouts",
+      "icon": "hugeicons:paypal",
+      "min_amount": 500,
+      "max_amount": 100000,
+      "total_fees": { "fixed": 0, "percentage": 300 }
+    }
+  ]
+}
+```
+
+- `amount` is the available balance in **cents**.
+- `min_amount` and `max_amount` are the limits of one withdrawal, in **cents** (`500` = $5.00). Read them from this response: they can change, and each method has its own.
+- `total_fees` are taken out of the withdrawal: `fixed` in cents, `percentage` in hundredths of a percent (`300` = 3%).
+- `payout_methods` lists only the methods active on your account. Crypto has the `name_id` `okx`, the `route_id` `crypto` and no `total_fees`: use [`GET /crypto/estimate-fees`](#estimate-crypto-fees).
+
+An unknown hash returns `404` with `{"error": "Payout not found or expired"}`.
+
+## Withdraw to PayPal
+
+`POST /payout/paypal/request`
+
+<ParamField body="amount" type="number" required>
+  Amount to withdraw, in **dollars** (`25` = $25.00). It must be within the limits of the `paypal` method, which `GET /payout/{hash}` returns in cents.
+</ParamField>
+
+<ParamField body="paypal_email" type="string" required>
+  Email address of the PayPal account to pay.
+</ParamField>
+
+```bash
+curl https://api.payviox.com/payout/paypal/request \
+  -H "X-Payout-Hash: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" \
+  -H "X-Idempotency-Key: withdrawal-8f14e45f" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": 25, "paypal_email": "user@example.com" }'
+```
+
+```json Response (201)
+{
+  "success": true,
+  "data": {
+    "order_id": "PP-7KQ2M9XW4TBD",
+    "amount": 25,
+    "fees": 0.75,
+    "net_amount": 24.25,
+    "paypal_email": "user@example.com",
+    "status": "pending_admin",
+    "message": "Your payment of $24.25 will be sent within 24 hours."
+  }
+}
+```
+
+The amount leaves the user's balance right away. The request is then reviewed before the money is sent (`pending_admin`), so the final result arrives later, through the [payout webhooks](/api/payout/webhooks) or [`GET /payout/paypal/requests`](#list-paypal-withdrawals).
+
+PayPal withdrawals aren't available from Ukraine: the endpoint returns `403`.
+
+## List PayPal withdrawals
+
+`GET /payout/paypal/requests`
+
+```json Response (200)
+{
+  "requests": [
+    {
+      "_id": "PAYOUT_ORDER_ID",
+      "order_id": "PP-7KQ2M9XW4TBD",
+      "paypal_email": "user@example.com",
+      "amount_usd": 25,
+      "status": "succeeded",
+      "admin_note": null,
+      "paypal_transaction_id": "8AB12345CD678901E",
+      "created_at": "2026-12-01T10:30:00+00:00",
+      "confirmed_at": "2026-12-01T14:05:00+00:00",
+      "rejected_at": null
+    }
+  ]
+}
+```
+
+`status` is `pending_admin`, `succeeded`, `rejected` or `reversed`. When a request is rejected, `admin_note` can give the reason.
+
+## List crypto currencies
+
+`GET /crypto/currencies`
+
+```json Response (200)
+{
+  "currencies": [
+    {
+      "code": "USDT",
+      "name": "Tether",
+      "icon": "tether",
+      "chain": "USDT-ERC20",
+      "chain_code": "USDT-USDT-ERC20",
+      "min_withdrawal": 5,
+      "withdrawal_fee": 1.5,
+      "usd_price": 1,
+      "min_withdrawal_usd": 5,
+      "withdrawal_fee_usd": 1.5
+    }
+  ]
+}
+```
+
+Send the `code` as `currency` and the `chain` exactly as returned to the other crypto endpoints. Don't use `chain_code` for that. The available currencies are BTC, ETH and USDT; for USDT, ERC20 is the only network.
+
+## Estimate crypto fees
+
+`GET /crypto/estimate-fees?amount=25&currency=USDT`
+
+`amount` is in **dollars**, `currency` is `BTC`, `ETH` or `USDT`. The fees include the Payviox fee and the network fee.
+
+```json Response (200)
+{ "fees_usd": 4, "net_usd": 21 }
+```
+
+## Validate an address
+
+`POST /crypto/validate-address`
+
+```json Request body
+{
+  "address": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+  "currency": "USDT",
+  "chain": "USDT-ERC20"
+}
+```
+
+```json Response (200)
+{
+  "valid": true,
+  "message": "Address format is valid",
+  "address": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+  "currency": "USDT",
+  "chain": "USDT-ERC20"
+}
+```
+
+An invalid address also returns `200`, with `"valid": false`: read the `valid` field, not the HTTP status. Only the format is checked, not whether the address belongs to the user.
+
+## Withdraw in crypto
+
+`POST /crypto/withdraw`
+
+<ParamField body="amount" type="integer" required>
+  Amount to withdraw, in **cents** (`2500` = $25.00). It must be within the `min_amount` and `max_amount` of the `okx` method.
+</ParamField>
+
+<ParamField body="currency" type="string" required>
+  `BTC`, `ETH` or `USDT`.
+</ParamField>
+
+<ParamField body="chain" type="string" required>
+  The `chain` returned by [`GET /crypto/currencies`](#list-crypto-currencies) for this currency.
+</ParamField>
+
+<ParamField body="to_address" type="string" required>
+  Wallet address to pay. A crypto transfer can't be undone: ask the user to confirm the address.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.payviox.com/crypto/withdraw \
+  -H "X-Payout-Hash: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" \
+  -H "X-Idempotency-Key: withdrawal-c9f0f895" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": 2500,
+    "currency": "USDT",
+    "chain": "USDT-ERC20",
+    "to_address": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
+  }'
+```
+
+```javascript Node.js
+import { randomUUID } from 'node:crypto';
+
+const headers = { 'X-Payout-Hash': payoutHash, 'Content-Type': 'application/json' };
+
+const { currencies } = await fetch('https://api.payviox.com/crypto/currencies', { headers })
+  .then((r) => r.json());
+const usdt = currencies.find((c) => c.code === 'USDT');
+
+const response = await fetch('https://api.payviox.com/crypto/withdraw', {
+  method: 'POST',
+  headers: { ...headers, 'X-Idempotency-Key': randomUUID() }, // store it and reuse it if you retry
+  body: JSON.stringify({
+    amount: 2500, // cents
+    currency: usdt.code,
+    chain: usdt.chain,
+    to_address: walletAddress,
+  }),
+});
+const body = await response.json();
+if (!response.ok) throw new Error(body.error);
+```
+
+</CodeGroup>
+
+```json Response (201)
+{
+  "success": true,
+  "data": {
+    "_id": "PAYOUT_ORDER_ID",
+    "withdrawal_id": "WITHDRAWAL_ID",
+    "status": "pending_okx_txhash",
+    "currency": "USDT",
+    "chain": "USDT-ERC20",
+    "crypto_amount": 25,
+    "withdrawal_fee": 1.5,
+    "net_amount": 23.5,
+    "usd_amount": 25,
+    "to_address": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+    "message": "Withdrawal submitted successfully. You will receive 23.50000000 USDT after fees.",
+    "created_at": "2026-12-01T10:30:00+00:00"
+  }
+}
+```
+
+The transfer isn't confirmed at this point: any `status` starting with `pending_` is still in progress, and `withdrawal_id` can be missing. The user can receive less than `net_amount`, which only deducts the network fee: show the result of [`GET /crypto/estimate-fees`](#estimate-crypto-fees) instead. Follow the transfer with the [payout webhooks](/api/payout/webhooks) or [`GET /crypto/withdrawals`](#list-crypto-withdrawals).
+
+## List crypto withdrawals
+
+`GET /crypto/withdrawals`
+
+```json Response (200)
+{
+  "withdrawals": [
+    {
+      "_id": "PAYOUT_ORDER_ID",
+      "withdrawal_id": "WITHDRAWAL_ID",
+      "currency": "USDT",
+      "chain": "USDT-ERC20",
+      "crypto_amount": 25,
+      "usd_amount": 25,
+      "to_address": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      "status": "succeeded",
+      "created_at": "2026-12-01T10:30:00+00:00",
+      "blockchain_tx_hash": "0x9fc7…"
+    }
+  ]
+}
+```
+
+## Retry safely
+
+Send an `X-Idempotency-Key` header with each withdrawal, and the **same** key when you retry it, after a timeout for example. The withdrawal then isn't made twice: the API returns the existing order.
+
+```json Response to a repeated key (200)
+{
+  "success": true,
+  "data": {
+    "order_id": "PP-7KQ2M9XW4TBD",
+    "status": "pending_admin",
+    "total_amount": 2500,
+    "idempotent": true
+  }
+}
+```
+
+`total_amount` is in cents. The response is the same for a crypto withdrawal, where `order_id` is the `withdrawal_id`. Use a new key for each new withdrawal: with a key already used by the same payout user, the API returns the first order, even if the amount or the address is different.
+
+## Rate limits
+
+| Endpoint | Limit |
+|---|---|
+| `GET /payout/{hash}` | 10 requests per minute |
+| `POST /crypto/withdraw` | 5 requests per minute |
+| `POST /payout/paypal/request` | 5 requests per minute |
+
+Above the limit, the API returns `429` with a `Retry-After` header in seconds. The three endpoints **share one counter per IP address**, which each compares to its own limit: after five balance reads in a minute, a withdrawal is refused until the minute ends, while the balance can still be read five more times. If you call them from your server, all your users share this counter, so keep the balance in memory instead of reading it on every page view.
+
+## Errors
+
+A refused withdrawal contains `error`, a readable message, and in most cases `success: false` and `error_type`:
+
+```json
+{
+  "success": false,
+  "error": "Amount below minimum. Minimum is $5.00",
+  "error_type": "amount_below_minimum",
+  "details": { "min_amount": 5, "provided": 2 }
+}
+```
+
+| Status | `error` or `error_type` | What to do |
+|---|---|---|
+| `400` | `Invalid request parameters` | A field is missing, or `amount` is outside the accepted range |
+| `400` | `insufficient_balance` | The balance of the user doesn't cover the amount |
+| `400` | `amount_below_minimum`, `amount_above_maximum` | Use the limits returned by `GET /payout/{hash}` |
+| `400` | `invalid_address` | Ask the user to check the wallet address |
+| `400` | `validation_error` | Read `error`, for example an invalid PayPal email address |
+| `401` | `Unauthorized` | The hash is missing or wrong, or the payout user is inactive |
+| `403` | `No payout methods available`, `Cryptocurrency payouts are not available`, `PayPal payouts are not available` | Activate the method under [Payout Methods](https://dash.payviox.com/payout/methods) |
+| `403` | `code: "merchant_unavailable"` | Your Payviox account is suspended: contact [support](mailto:support@payviox.com) |
+| `429` | Too many requests | Wait one minute |
+| `500` | Any | Check the list of withdrawals before retrying, then contact [support](mailto:support@payviox.com) |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Payout Webhooks" icon="webhook" href="/api/payout/webhooks">
+    Get notified when a withdrawal succeeds, fails or is reversed
+  </Card>
+  <Card title="Payout Authentication" icon="key" href="/api/payout/authentication">
+    How the payout user hash works
+  </Card>
+</CardGroup>

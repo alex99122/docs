@@ -8,3 +8,6 @@ CLAUDE.md
 
 # Internal dev README (Mintlify CLI preview notes, not a documentation page)
 /README.md
+
+# Legacy config replaced by docs.json. Its "openapi" key makes `mint validate` read it as an OpenAPI file
+/mint.json

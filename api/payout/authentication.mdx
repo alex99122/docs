@@ -1,31 +1,31 @@
 ---
 title: 'Payout API Authentication'
-description: 'Learn how to authenticate Payout API requests'
+description: 'Two authentication methods for the Payout API: your secret key (sk_live_, Bearer) for POST /payout/create, and the payout user hash (X-Payout-Hash header) for GET /crypto/currencies, POST /crypto/withdraw, POST /payout/paypal/request and the other withdrawal endpoints'
 ---
 
 ## Overview
 
 The Payout API uses two different authentication methods depending on the operation:
 
-1. **API Key Authentication** (Bearer Token) - For business operations
-2. **Hash Authentication** - For user payout operations
+1. **API Key Authentication** (Bearer Token) - For business operations, with your **secret key** (`sk_live_...`)
+2. **Hash Authentication** - For the operations of a payout user
 
 ## API Key Authentication
 
 ### When to Use
 
 API Key authentication is used for **business operations** such as:
-- Creating payout users
-- Adding funds to existing users
-- Managing payout balances
-- Viewing payout user information (for business accounts)
+- Creating payout users and adding funds to them: [`POST /payout/create`](/api/payout/create-payout-user)
+- Reading your payout balance: [`GET /balance`](/api/endpoints/get-balance)
+
+Both require your **secret key**: a public key (`pk_`) returns `401`. Everything else (payout users, history, topping up the payout balance) is done in the [dashboard](https://dash.payviox.com).
 
 ### How It Works
 
-Include your API key in the `Authorization` header of each request:
+Include your secret key in the `Authorization` header of each request:
 
 ```bash
-Authorization: Bearer YOUR_API_KEY
+Authorization: Bearer YOUR_SECRET_KEY
 ```
 
 ### Getting Your API Key
@@ -35,10 +35,10 @@ Authorization: Bearer YOUR_API_KEY
     Access your [Payviox Dashboard](https://dash.payviox.com)
   </Step>
   <Step title="Navigate to Developer Section">
-    Go to **Developer** > **API Keys**
+    Go to **Developers** > **API keys**
   </Step>
   <Step title="Copy Your API Key">
-    Copy your production API key (keep it secure!)
+    Generate or copy your **Secret key (API)**. It's shown only once: store it on your server
   </Step>
 </Steps>
 
@@ -48,7 +48,7 @@ Authorization: Bearer YOUR_API_KEY
 
 ```bash cURL
 curl https://api.payviox.com/payout/create \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer YOUR_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -X POST \
   -d '{
@@ -61,7 +61,7 @@ curl https://api.payviox.com/payout/create \
 const response = await fetch('https://api.payviox.com/payout/create', {
   method: 'POST',
   headers: {
-    'Authorization': 'Bearer YOUR_API_KEY',
+    'Authorization': 'Bearer YOUR_SECRET_KEY',
     'Content-Type': 'application/json'
   },
   body: JSON.stringify({
@@ -75,7 +75,7 @@ const response = await fetch('https://api.payviox.com/payout/create', {
 import requests
 
 headers = {
-    'Authorization': 'Bearer YOUR_API_KEY',
+    'Authorization': 'Bearer YOUR_SECRET_KEY',
     'Content-Type': 'application/json'
 }
 
@@ -98,13 +98,15 @@ response = requests.post(
 ### When to Use
 
 Hash authentication is used by **payout users** to access their funds and perform operations such as:
-- Viewing their payout balance
-- Making withdrawals (gift cards, crypto, etc.)
-- Accessing payout history
+- Viewing their balance and the payout methods open to them
+- Withdrawing in crypto or to a PayPal account
+- Following their withdrawals
+
+See [Withdraw funds](/api/payout/withdraw-funds) for every endpoint.
 
 ### How It Works
 
-When you create a payout user, the API returns a unique secure hash. This hash is used to authenticate the user's requests.
+When you create a payout user, the API returns a secure hash of 64 characters. This hash authenticates the user's requests: whoever holds it can withdraw the funds.
 
 ### Using the Hash
 
@@ -123,55 +125,50 @@ The hash can be provided in three ways (in order of preference):
 <CodeGroup>
 
 ```bash cURL (Header Method - Recommended)
-curl https://api.payviox.com/payout/operations \
-  -H "X-Payout-Hash: a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6" \
-  -H "Content-Type: application/json"
+curl https://api.payviox.com/crypto/currencies \
+  -H "X-Payout-Hash: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 ```
 
 ```bash cURL (Body Method)
-curl https://api.payviox.com/payout/operations \
+curl https://api.payviox.com/crypto/validate-address \
   -H "Content-Type: application/json" \
   -X POST \
   -d '{
-    "payout_hash": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+    "payout_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "address": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+    "currency": "BTC",
+    "chain": "BTC-Bitcoin"
   }'
 ```
 
 ```bash cURL (Query Parameter - Legacy)
-curl "https://api.payviox.com/payout/operations?payout_hash=a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+curl "https://api.payviox.com/crypto/withdrawals?payout_hash=a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 ```
 
 ```javascript JavaScript (Header Method - Recommended)
-const response = await fetch('https://api.payviox.com/payout/operations', {
-  headers: {
-    'X-Payout-Hash': 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6',
-    'Content-Type': 'application/json'
-  }
+const response = await fetch('https://api.payviox.com/crypto/currencies', {
+  headers: { 'X-Payout-Hash': payoutHash }
 });
+const { currencies } = await response.json();
 ```
 
 ```python Python (Header Method - Recommended)
 import requests
 
-headers = {
-    'X-Payout-Hash': 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6',
-    'Content-Type': 'application/json'
-}
-
 response = requests.get(
-    'https://api.payviox.com/payout/operations',
-    headers=headers
+    'https://api.payviox.com/crypto/currencies',
+    headers={'X-Payout-Hash': payout_hash}
 )
+currencies = response.json()['currencies']
 ```
 
 </CodeGroup>
 
 ## Hash Characteristics
 
-- The hash is **unique per business**: the same email for different businesses will have different hashes
-- The hash is generated **server-side** and cannot be computed by the client
-- Hashes are validated against active payout users only
-- Expired or inactive users cannot use their hash
+- The hash is generated by Payviox and can't be computed by the client
+- It's tied to the payout user's email address and **doesn't change** when you add funds
+- It doesn't expire. Inactive payout users can't use it
 
 ## Error Responses
 
@@ -185,8 +182,10 @@ All authentication errors return the same generic response to avoid leaking info
 
 This error is returned when:
 - The `Authorization` header or payout hash is missing
-- The API key or payout hash is invalid
+- The API key or payout hash is invalid, or a public key (`pk_`) was used
 - The payout user is inactive
+
+With a valid hash, a `403` with `{"error": "No payout methods available"}` means the business has no active payout method: activate one under **Payout Methods** in the dashboard.
 
 ## Security Best Practices
 
@@ -207,7 +206,7 @@ This error is returned when:
     Prefer header-based hash authentication over query parameters or body parameters.
   </Card>
   <Card title="Monitor Usage" icon="chart-line">
-    Regularly check your API usage and payout operations in the dashboard.
+    Regularly check **Payout Orders** and **Payout History** in the dashboard.
   </Card>
 </CardGroup>
 
@@ -216,9 +215,9 @@ This error is returned when:
 ### For Business Operations
 
 ```
-1. Get API Key from Dashboard
+1. Get your secret key from the dashboard
    ↓
-2. Include in Authorization Header: Bearer YOUR_API_KEY
+2. Include in Authorization Header: Bearer YOUR_SECRET_KEY
    ↓
 3. Make API Request
    ↓
@@ -250,11 +249,11 @@ This error is returned when:
     Learn how to create payout users and allocate funds
   </Card>
   <Card
-    title="Dashboard"
-    icon="chart-line"
-    href="https://dash.payviox.com"
+    title="Withdraw funds"
+    icon="money-bill-transfer"
+    href="/api/payout/withdraw-funds"
   >
-    Manage your API keys and monitor usage
+    Every endpoint a payout user can call with the hash
   </Card>
 </CardGroup>
 

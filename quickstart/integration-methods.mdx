@@ -31,13 +31,15 @@ const response = await fetch('https://api.payviox.com/session', {
     customer: 'customer_123',
     description: 'Order #12345',
     order_id: 'order_12345',
-    ip: req.ip, // fraud prevention, unlocked by the secret key
+    ip: customerIp, // the customer's own address, see the note below
     items: [{ name: 'Product A', quantity: 2, price: 500 }],
   }),
 });
 
 const { session_id } = await response.json();
 ```
+
+`ip` is optional. It must be the customer's own address, not your proxy's and not the whole `X-Forwarded-For` header: a wrong value locks every customer out of the payment page. [Create Session](/api/endpoints/create-session) shows how to read it.
 </Step>
 
 <Step title="The SDK takes over in the browser">
@@ -109,7 +111,7 @@ Your server creates the session and sends the customer to the `checkout_url` fro
 payviox.openIframe(session_id, { iframeTarget: document.getElementById('payment-container') });
 ```
 
-Iframe mode requires your domain to be whitelisted in the dashboard. Note that redirect-based providers can't render in an iframe: selecting one navigates the full page to the provider. See [Iframe integration](/sdk/integration/iframe).
+Iframe mode works from any domain. Note that redirect-based providers can't render in an iframe: selecting one navigates the full page to the provider. See [Iframe integration](/sdk/integration/iframe).
 </Note>
 
 ## Which Should You Choose?
@@ -124,7 +126,7 @@ Use the SDK on its own with `createSession()` and your `pk_` key. Add server-sid
 </Accordion>
 
 <Accordion title="You need an embedded iframe">
-Same as the recommended path, but call `openIframe(session_id, { iframeTarget })` instead of `openSession(session_id)`. Without a backend, use `createSession()` with `iframeMode` from the browser. Either way, whitelist your domain in the dashboard. See [Iframe integration](/sdk/integration/iframe).
+Same as the recommended path, but call `openIframe(session_id, { iframeTarget })` instead of `openSession(session_id)`. Without a backend, use `createSession()` with `iframeMode` from the browser. There's no domain to declare. See [Iframe integration](/sdk/integration/iframe).
 </Accordion>
 
 <Accordion title="You have no browser in the flow">
