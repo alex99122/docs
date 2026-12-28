@@ -1,6 +1,6 @@
 ---
 title: "Redirect integration"
-description: "Simplest SDK integration. Call createSession() with redirect:true to send customers to the Payviox-hosted payment page. Lists session parameters (USD only), redirect options and the return to your Success URL with session_id. No backend needed"
+description: "Simplest SDK integration. Call createSession() with redirect:true to send customers to the Payviox-hosted payment page. Lists session parameters, redirect options and the return to your Success URL with session_id. No backend needed"
 icon: "arrow-up-right-from-square"
 ---
 
@@ -79,8 +79,8 @@ The `createSession()` method accepts two parameter objects:
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `amount` | `number` | ✅ Required | Payment amount in US dollar cents. Example: `5000` = $50.00. Minimum `100` ($1.00), maximum `100000000` ($1,000,000.00). |
-| `currency` | `string` | ✅ Required | Always `'USD'`: `5000` is $50.00. Payviox never converts a price, so convert yours to USD first. |
+| `amount` | `number` | ✅ Required | Payment amount, in cents of your account's currency. Example: `5000` = 50.00. Minimum `100` (1.00), maximum `100000000` (1,000,000.00). |
+| `currency` | `string` | ✅ Required | The [currency of your account](/api/introduction#currency): `'USD'` by default, or `'EUR'`. Another currency is refused: Payviox never converts a price. |
 | `customer` | `string` | ✅ Required | Customer identifier. Can be an email, customer ID, or any unique identifier. Example: `'customer_abc123'` or `'user@example.com'` |
 | `description` | `string` | Recommended | Human-readable description of the payment. Example: `'Premium subscription - Monthly'` |
 | `paymentMethodId` | `string` | Optional | Forces a specific payment method. Use `'stripe_credit'` for card payments, or omit it to let the customer choose on the payment page. Get available methods with `getPaymentsMethods()`. |
@@ -103,7 +103,7 @@ Each item in the `items` array must have:
 |----------|------|----------|-------------|
 | `name` | `string` | ✅ Required | Name or description of the item |
 | `quantity` | `number` | ✅ Required | Quantity being purchased. Must be a positive integer. |
-| `price` | `number` | ✅ Required | Unit price in US dollar cents. The items (`price` × `quantity`) must add up to `amount`. |
+| `price` | `number` | ✅ Required | Unit price in cents. The items (`price` × `quantity`) must add up to `amount`. |
 
 ### Return value
 
@@ -127,7 +127,7 @@ Always validate payment parameters on your server before creating sessions:
 ```javascript
 // Client-side: Basic validation
 if (amount < 100) {
-  throw new Error('Minimum amount is $1.00');
+  throw new Error('Minimum amount is 1.00');
 }
 
 // Server-side: Complete validation and session creation

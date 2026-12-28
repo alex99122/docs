@@ -1,6 +1,6 @@
 ---
 title: "createSession()"
-description: "SDK method createSession(sessionParameters, options). Takes amount, currency, customer, items, paymentMethodId, order_id. Options: redirect (boolean), iframeMode (boolean), iframeConfig. USD only. Returns the session ID. Supports direct provider redirect, lists error messages. Not for subscriptions (secret key required: create them server-side, then openSession)"
+description: "SDK method createSession(sessionParameters, options). Takes amount, currency, customer, items, paymentMethodId, order_id. Options: redirect (boolean), iframeMode (boolean), iframeConfig. Currency: the one of your account, USD or EUR. Returns the session ID. Supports direct provider redirect, lists error messages. Not for subscriptions (secret key required: create them server-side, then openSession)"
 icon: "plus-circle"
 ---
 
@@ -24,26 +24,26 @@ Object containing payment session details.
 
 <Expandable title="SessionParameters properties">
   <ParamField body="amount" type="number" required>
-  Payment amount in US dollar cents.
+  Payment amount, in cents of your account's currency.
   
   ```javascript
   amount: 5000  // $50.00
   ```
   
   <Note>
-  Minimum: `100` ($1.00). Maximum: `100000000` ($1,000,000.00). It must equal the sum of the `items`.
+  Minimum: `100` (1.00). Maximum: `100000000` (1,000,000.00). It must equal the sum of the `items`.
   </Note>
   </ParamField>
   
   <ParamField body="currency" type="string" required>
-  Always `'USD'`.
+  The currency of your account: `'USD'` by default, or `'EUR'`.
   
   ```javascript
   currency: 'USD'
   ```
 
   <Warning>
-  **USD only.** Always send `currency: 'USD'`: `amount: 5000` is **$50.00**. Payviox never converts a price, so convert yours to USD first.
+  Another currency is refused with a `400`: Payviox never converts a price. You choose the currency of your account before your first payment, under **Settings** > **Currency**. See [Currency](/api/introduction#currency).
   </Warning>
   </ParamField>
   
@@ -115,7 +115,7 @@ Object containing payment session details.
     </ParamField>
     
     <ParamField body="price" type="number" required>
-    Unit price in US dollar cents.
+    Unit price in cents.
     </ParamField>
   </Expandable>
   </ParamField>

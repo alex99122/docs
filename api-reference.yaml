@@ -50,12 +50,13 @@ components:
           type: integer
           minimum: 100
           maximum: 100000000
-          description: Payment amount in US dollar cents (e.g., 10000 = $100.00)
+          description: Payment amount in cents of your account's currency (e.g., 10000 = 100.00)
         currency:
           type: string
           maxLength: 3
           description: >-
-            Always `USD`. The API never converts a price: convert it to US dollars before creating the session.
+            The currency of your account: `USD` by default, or `EUR` (Settings > Currency). Another currency is refused
+            with a 400, the API never converts a price.
           example: USD
         customer:
           type: string
@@ -82,8 +83,9 @@ components:
         ip:
           type: string
           description: >-
-            Secret key only. IP address of the customer, a single address: never your proxy's and never the whole
-            X-Forwarded-For header. The payment page refuses customers coming from another network.
+            Secret key only. Public IP address of the customer, never your server's or proxy's: the payment page refuses
+            customers coming from another network. From a list (X-Forwarded-For), the first address is kept. A value that
+            isn't a public IP address is refused with a 400.
         metadata:
           type: object
           description: Custom key-value pairs to attach to this session. These will be returned in webhook notifications.
@@ -238,7 +240,7 @@ components:
           type: string
         retry_after:
           type: integer
-          description: Not reliable at the moment. Wait up to 60 minutes
+          description: Seconds to wait before creating a session again
     CustomerDetails:
       type: object
       properties:
@@ -312,7 +314,7 @@ components:
             Always present, even if nothing was paid. Not the amount that lands on your account.
         currency:
           type: string
-          description: Always `USD`
+          description: Currency of your account, `USD` or `EUR`
         order_id:
           type: string
           description: Your unique order identifier
@@ -474,7 +476,7 @@ components:
             charged on the first payment only, so it can be lower than the first charge.
         currency:
           type: string
-          description: Always `USD`
+          description: Currency of your account, `USD` or `EUR`
         interval:
           type: string
           enum:
@@ -770,7 +772,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Comma-separated currency codes. Only filters the list, sessions are always charged in USD
+          description: Comma-separated currency codes. Only filters the list, it doesn't change the currency of the session
           example: USD
         - name: countries
           in: query
@@ -784,7 +786,7 @@ paths:
           required: false
           schema:
             type: integer
-          description: Amount in US dollar cents, to get the fees applied to this amount
+          description: Amount in cents of your account's currency, to get the fees applied to this amount
           example: 5000
       responses:
         '200':

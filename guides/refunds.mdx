@@ -13,7 +13,7 @@ Payviox charges the customer on **your own account** at the payment provider: th
 3. Update the order on your side, by yourself or from the `refunded` webhook when the provider reports refunds.
 
 <Warning>
-  Don't wait for a `refunded` webhook in every case. A refund made in the **Stripe** or **PayPal** dashboard isn't reported by Payviox: see [the list](#how-you-find-out-a-payment-was-refunded).
+  Don't wait for a `refunded` webhook in every case. **PayPal** refunds are never reported, and **Stripe** refunds only once you [add an event](#receive-stripe-refunds) to your Stripe endpoint: see [the list](#how-you-find-out-a-payment-was-refunded).
 </Warning>
 
 ## Refund a payment
@@ -53,17 +53,31 @@ Some local methods, vouchers and bank transfers can't be refunded by the provide
 
 | Provider | `refunded` webhook after a refund made at the provider |
 |---|---|
+| **Stripe** | ✅ For a full refund, once your Stripe endpoint sends [`charge.refunded`](#receive-stripe-refunds). Nothing is sent for a partial refund |
 | WHOP, PayPlug, Unlimit, Paymennt, Coinflow, Centrobill, Oceanpayment, Morune | ✅ For a full refund. Nothing is sent for a partial refund |
 | PayHot, NOWPayments, Ecommpay, Fride | ✅ When the provider marks the payment as refunded |
-| **Stripe**, **PayPal** | ❌ Never sent |
-| Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider | ❌ Never sent |
+| **PayPal**, Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider | ❌ Never sent |
 
 The webhook has the same payload as the original `succeeded`, with `"type": "refunded"`. `amount` is the original amount, not the refunded one, and the reason isn't included. The status of the payment in `GET /payment/{session_id}` becomes `refunded` at the same time.
 
-For the providers marked ❌, the payment stays `succeeded` in Payviox after the refund. **Update the order yourself when you make the refund.** If other people refund from the provider's dashboard, use the provider's own notifications, such as the Stripe [`charge.refunded`](https://docs.stripe.com/api/events/types#event_types-charge.refunded) event on an endpoint of your own.
+For the providers marked ❌, the payment stays `succeeded` in Payviox after the refund. **Update the order yourself when you make the refund.** If other people refund from the provider's dashboard, use the provider's own notifications.
+
+### Receive Stripe refunds
+
+Stripe only tells Payviox about a refund if your Stripe webhook endpoint sends the `charge.refunded` event:
+
+1. In the [Stripe dashboard](https://dashboard.stripe.com/webhooks), go to **Developers** > **Webhooks** and open the endpoint `https://api.payviox.com/payment/stripe/webhook`.
+2. Add `charge.refunded` to its events, keep the ones already selected, and save. The signing secret doesn't change.
+3. In the Payviox dashboard, select `refunded` under **Developers** > **Webhooks**.
+
+From then on, a full refund made in Stripe sends you `refunded` once. If you refund a payment in several parts, `refunded` is sent when the last part completes the full amount. Refunds made before you added the event aren't reported.
+
+<Warning>
+  If you refund a payment in Stripe while it's **under review**, decline it in Payviox. Approving it would send you `succeeded` for a payment you gave back.
+</Warning>
 
 <Note>
-  Refunding a [subscription](/guides/subscriptions) payment in Stripe doesn't stop the next charges. Cancel the subscription too, [with the API](/api/endpoints/cancel-subscription) or from the dashboard.
+  **Subscriptions:** once Stripe sends `charge.refunded`, a full refund of the **first** payment also cancels the [subscription](/guides/subscriptions). Refunding a renewal doesn't stop the next charges: cancel the subscription too, [with the API](/api/endpoints/cancel-subscription) or from the dashboard.
 </Note>
 
 ## Declined payments

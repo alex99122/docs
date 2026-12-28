@@ -73,7 +73,7 @@ Renewals happen on Stripe, so Payviox learns about them through the Stripe webho
     Edit the endpoint's events (**Edit destination** or **Update details**, then **Select events**). Search for and tick `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `customer.subscription.updated` and `customer.subscription.deleted`.
 
     <Warning>
-      Keep the `payment_intent.*` events already selected: one-time payments and the first payment of a subscription still rely on them.
+      Keep the events already selected: one-time payments and the first payment of a subscription still rely on `payment_intent.*`, and [refunds](/guides/refunds#receive-stripe-refunds) on `charge.refunded`.
     </Warning>
   </Step>
   <Step title="Save">
@@ -82,7 +82,7 @@ Renewals happen on Stripe, so Payviox learns about them through the Stripe webho
 </Steps>
 
 <Accordion title="No Payviox endpoint in Stripe yet?">
-  Create one: **Add endpoint**, URL `https://api.payviox.com/payment/stripe/webhook`, select the `payment_intent.*` events plus the five events above, then copy its signing secret (`whsec_...`) into **Providers → Stripe** in the Payviox dashboard.
+  Create one: **Add endpoint**, URL `https://api.payviox.com/payment/stripe/webhook`, select the `payment_intent.*` and `charge.refunded` events plus the five events above, then copy its signing secret (`whsec_...`) into **Providers → Stripe** in the Payviox dashboard.
 </Accordion>
 
 <Check>
@@ -310,7 +310,7 @@ curl -X POST https://api.payviox.com/subscriptions/psub_8fKx2LmQp4ZrT7vW1nYc3aBd
 
 ## Limits
 
-- **USD only**, like every Payviox session. Minimum `100` cents per period.
+- **In your account's currency**, `USD` or `EUR`, like every Payviox session. Minimum `100` cents per period.
 - **Card, Apple Pay and Google Pay through Stripe only.** Other providers and local methods aren't offered for subscriptions.
 - **No free trial**: the first period is charged when the customer subscribes.
 - **No plan catalog**: price and interval are set per session. To change a customer's price or interval, cancel at period end and have them subscribe again with a new session — there's no upgrade or proration.

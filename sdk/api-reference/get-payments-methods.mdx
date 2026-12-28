@@ -31,7 +31,7 @@ Optional filters to narrow down payment methods.
   currencies: ['USD', 'EUR']
   ```
 
-  Sessions are always charged in USD: pass `'USD'` or leave it out. This only filters the list.
+  You can leave it out: methods that can't charge in the [currency of your account](/api/introduction#currency) are never returned. This only filters the list.
   </ParamField>
   
   <ParamField body="countries" type="string | string[]">

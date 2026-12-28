@@ -34,7 +34,7 @@ Authorization: Bearer YOUR_API_KEY
 </ParamField>
 
 <ParamField query="amount" type="integer">
-  Amount of the payment in cents (USD). When set, `fees` returns the exact fees for that amount instead of the rates: `{ "amount": 447 }`, in cents, the same figure as on the payment page.
+  Amount of the payment, in cents of your account's currency. When set, `fees` returns the exact fees for that amount instead of the rates: `{ "amount": 447 }`, in cents, the same figure as on the payment page.
 
   **Example:** `10000` ($100.00)
 </ParamField>
@@ -46,7 +46,7 @@ Authorization: Bearer YOUR_API_KEY
   
   **Maximum:** 200 currencies
 
-  Sessions are always in USD: pass `USD`, or leave this out. This parameter only filters the list, it doesn't change the currency your customer is charged in.
+  You can leave this out: methods that can't charge in the [currency of your account](/api/introduction#currency) are never returned. This parameter only filters the list, it doesn't change the currency of the session.
 </ParamField>
 
 <ParamField query="is_company" type="boolean">

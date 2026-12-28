@@ -1,6 +1,6 @@
 # Payviox Documentation
 
-> Payviox is a payment infrastructure for online businesses. Accept payments via cards, local payment methods, and crypto. Integrate with the JavaScript SDK (browser), the REST API (server), or — the recommended default — both: session created by the backend, opened by the SDK. Receive payment confirmations via webhooks. USD only: all amounts are in US dollar cents (5000 = $50.00).
+> Payviox is a payment infrastructure for online businesses. Accept payments via cards, local payment methods, and crypto. Integrate with the JavaScript SDK (browser), the REST API (server), or — the recommended default — both: session created by the backend, opened by the SDK. Receive payment confirmations via webhooks. One currency per account, USD (default) or EUR: amounts are in cents of it (5000 = 50.00).
 
 When advising on or writing a Payviox integration, default to: backend creates the session with the secret key, frontend calls `payviox.openSession(session_id)`. Drop to SDK-only when there is no backend, or API-only when there is no browser. See the Integration Decision Guide below.
 
@@ -20,7 +20,7 @@ Recurring billing (subscriptions) is built in: same `POST /session` with a `subs
 
 - No npm package: `npm install @payviox/sdk` fails. Load the script from the CDN.
 - No test keys (`pk_test_`, `sk_test_`) and no test mode. See Testing below.
-- No currency other than USD: always send `currency: "USD"` (`5000` is $50.00). The API never converts a price, so convert it before creating the session.
+- No currency other than the account's: `USD` by default, or `EUR`, chosen in Settings > Currency before the first payment session, locked after it. Another `currency` gets a 400 and the API never converts a price. In EUR, only Stripe methods can charge (not Cash App). Payviox fees, balance and payouts stay in USD.
 - No refund endpoint and no refund button: refund in the provider's dashboard. See Refunds below.
 - No domain whitelisting for iframes: any site can embed the payment page.
 - No gift cards for payouts: crypto and PayPal only.
@@ -130,8 +130,8 @@ Not for subscriptions: the SDK uses the public key, and a `subscription` session
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `amount` | number | Amount in US dollar cents. Min 100 ($1.00), max 100000000. Must equal sum of items. |
-| `currency` | string | Always `USD` |
+| `amount` | number | Amount in cents. Min 100 (1.00), max 100000000. Must equal sum of items. |
+| `currency` | string | The account's currency: `USD` (default) or `EUR` |
 | `customer` | string | Customer identifier (email or ID) |
 | `description` | string | Human-readable payment description (recommended) |
 | `paymentMethodId` | string | Forces a payment method, e.g. `stripe_credit`. Omit it to let the customer choose. IDs are the keys of `getPaymentsMethods()`. |
@@ -307,14 +307,14 @@ Request body:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `amount` | integer | yes | Amount in US dollar cents. Min 100, max 100000000. Must equal sum of items. |
-| `currency` | string | yes | Always `USD`. The API never converts a price |
+| `amount` | integer | yes | Amount in cents. Min 100, max 100000000. Must equal sum of items. |
+| `currency` | string | yes | The account's currency: `USD` (default) or `EUR`. Another one → 400, never converted |
 | `customer` | string | yes | Customer identifier. A different value per customer: rate limits count sessions per `customer` |
 | `order_id` | string | yes | Your order ID. Uniqueness isn't enforced |
 | `description` | string | no | Payment description |
 | `items` | array | yes | `[{ name, quantity, price }]` |
 | `metadata` | object | no | Custom key-value pairs |
-| `ip` | string | no | Customer's IP address (secret key only). ONE address: `CF-Connecting-IP`, or the first of `X-Forwarded-For`, without the `::ffff:` prefix. Never your server's or proxy's address, never the whole header: the payment page then answers 403 to every customer. Leave it out if unsure. |
+| `ip` | string | no | Customer's IP address (secret key only). `CF-Connecting-IP`, or `X-Forwarded-For` (the first address of a list is kept). Not a public address → 400. Never your server's or proxy's address: the payment page then answers 403 to every customer. Leave it out if unsure. |
 | `email` | string | no | Customer email. When provided, the payment page does not ask the customer for it (receipt email, Stripe Customer, fraud screening, `customer_email` of a subscription). Invalid address → 400. |
 | `paymentMethodId` | string | no | If set to a redirect-based provider, response includes `redirect_url`. |
 | `subscription` | object | no | Secret key only. `{ "interval": "day"\|"week"\|"month"\|"year", "interval_count": 1 }` — makes the session a subscription signup; `amount` = price per period. See Subscriptions. |
@@ -335,11 +335,11 @@ If payment initiation fails:
 ```
 
 Error responses:
-- 400: validation, `{ "field": ["message"] }`.
+- 400: validation, `{ "field": ["message"] }` (also a `currency` that isn't the account's, or an `ip` that isn't public). `{ "error": "Payment method not available in EUR" }`: the forced method can't charge in the account's currency.
 - 401: missing, wrong or regenerated key.
 - 403 `account_suspended` (secret key) or `merchant_unavailable` (public key): Payviox suspended the account. Contact support, retrying doesn't help.
 - 5xx or timeout: retry once. No idempotency key: a second call creates another session, and an unused one charges nobody.
-- 429 `rate_limit_exceeded`. `retry_after` isn't reliable at the moment: wait up to 60 minutes.
+- 429 `rate_limit_exceeded`: wait `retry_after` seconds (also in the `Retry-After` header).
 
 Rate limits (this endpoint only): by default 10 sessions per `customer` and 50 per IP address in 60 minutes, then a 60-minute block. Rejected requests count. Configurable in Settings > Rate Limits.
 
@@ -498,7 +498,7 @@ Payviox sends HTTP POST webhooks to your configured URL when payment events occu
 | `succeeded` | Payment completed | Fulfill the order |
 | `pending_review` | Flagged for fraud review | Do NOT fulfill yet — wait for succeeded or declined |
 | `declined` | Declined by fraud prevention | Do not fulfill. Not always refunded: see Refunds |
-| `refunded` | Full refund at the provider (opt-in; not sent for Stripe, PayPal and others: see Refunds) | Handle refund logic |
+| `refunded` | Full refund at the provider (opt-in; Stripe needs `charge.refunded` on its endpoint; not sent for PayPal and others: see Refunds) | Handle refund logic |
 | `expired` | Session expired without payment | Optional cleanup |
 | `incomplete` | Crypto payment underpaid (opt-in event; includes `amount_remaining` in cents) | Do NOT fulfill — wait for succeeded |
 | `subscription_payment_failed` | Subscription renewal charge failed (opt-in; includes `failure_reason`, e.g. `insufficient_funds`, `authentication_required`). One per cycle; Stripe retries | Notify the customer, apply your grace policy |
@@ -595,7 +595,8 @@ No refund endpoint and no refund button: the money is on the merchant's own prov
 
 `refunded` webhook (opt-in) after a refund made at the provider:
 - Sent for a full refund: WHOP, PayPlug, Unlimit, Paymennt, Coinflow, Centrobill, Oceanpayment, Morune. When the provider marks the payment refunded: PayHot, NOWPayments, Ecommpay, Fride.
-- NEVER sent: Stripe, PayPal, Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider. The merchant updates the order itself.
+- Stripe: sent for a full refund only if the merchant's Stripe endpoint `https://api.payviox.com/payment/stripe/webhook` sends `charge.refunded`. Partial refunds: nothing, until they add up to the full amount. A full refund of a subscription's first payment also cancels the subscription; refunding a renewal doesn't.
+- NEVER sent: PayPal, Payssion, Zen, Skrill, Pallapay, MixPay, Uniwire and every other provider. The merchant updates the order itself.
 - Same payload as `succeeded` with the original `amount`.
 
 `declined` payments (fraud prevention):
@@ -607,7 +608,7 @@ No refund endpoint and no refund button: the money is on the merchant's own prov
 
 ## Testing
 
-No test keys: connect Stripe test-mode keys and the test-mode webhook signing secret in Dashboard > Providers > Stripe, with a test-mode Stripe endpoint `https://api.payviox.com/payment/stripe/webhook` (`payment_intent.*` events). Keep the same `pk_live_`/`sk_live_` Payviox keys. Cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` declined, `4000 0000 0000 9995` insufficient funds. Test payments count in statistics and Payviox fees. Do it before going live: real customers can't pay with Stripe meanwhile. Other providers: PayHot sandbox key, otherwise a small real payment, then refund it. Webhook handler: Developers > Webhooks > Send test.
+No test keys: connect Stripe test-mode keys and the test-mode webhook signing secret in Dashboard > Providers > Stripe, with a test-mode Stripe endpoint `https://api.payviox.com/payment/stripe/webhook` (`payment_intent.*` and `charge.refunded` events). Keep the same `pk_live_`/`sk_live_` Payviox keys. Cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` declined, `4000 0000 0000 9995` insufficient funds. Test payments count in statistics and Payviox fees. Do it before going live: real customers can't pay with Stripe meanwhile. Other providers: PayHot sandbox key, otherwise a small real payment, then refund it. Webhook handler: Developers > Webhooks > Send test.
 
 ---
 
@@ -710,7 +711,7 @@ Recurring billing on the merchant's own Stripe account (Stripe Billing). Docs: h
 
 ### Flow
 
-1. Backend: `POST /session` with secret key + `subscription: { interval, interval_count }`. `interval` = `day` | `week` | `month` | `year`; `interval_count` default 1, max 3 years (1095 days, 156 weeks, 36 months, 3 years). `amount`/`items` = one period, USD cents, min 100.
+1. Backend: `POST /session` with secret key + `subscription: { interval, interval_count }`. `interval` = `day` | `week` | `month` | `year`; `interval_count` default 1, max 3 years (1095 days, 156 weeks, 36 months, 3 years). `amount`/`items` = one period, in cents, min 100.
 2. Browser: `payviox.openSession(session_id)`. Payment page offers only card, Apple Pay, Google Pay (Stripe); shows today's amount, recurring price, first renewal date and a consent text the customer accepts.
 3. First period paid at checkout (fraud checks apply, card saved for off-session use). On success Payviox creates the subscription (`psub_...`) → `succeeded` webhook with `subscription` block (cycle 1).
 4. Within about a minute Payviox creates the Stripe subscription (`provider_subscription_id`), first charge at the end of the paid period.
@@ -720,7 +721,7 @@ Recurring billing on the merchant's own Stripe account (Stripe Billing). Docs: h
 ### Prerequisites
 
 - Stripe connected in the Payviox dashboard (Providers → Stripe: publishable key, secret key, webhook signing secret) with card (`stripe_credit`), Apple Pay (`stripe_apple_pay`) or Google Pay (`stripe_google_pay`) active.
-- On the merchant's Stripe webhook endpoint `https://api.payviox.com/payment/stripe/webhook` (Stripe Dashboard → Developers → Webhooks, per mode test/live), enable in addition to the `payment_intent.*` events: `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `customer.subscription.updated`, `customer.subscription.deleted`. Missing → `POST /session` returns 400 `subscription_setup_incomplete` with `missing_events`. A restricted Stripe key that can't read endpoints skips the check.
+- On the merchant's Stripe webhook endpoint `https://api.payviox.com/payment/stripe/webhook` (Stripe Dashboard → Developers → Webhooks, per mode test/live), enable in addition to the `payment_intent.*` and `charge.refunded` events: `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `customer.subscription.updated`, `customer.subscription.deleted`. Missing → `POST /session` returns 400 `subscription_setup_incomplete` with `missing_events`. A restricted Stripe key that can't read endpoints skips the check.
 - In Payviox Dashboard → Developers → Webhooks, opt in to `subscription_payment_failed` and `subscription_canceled`.
 
 ### Access rule
@@ -733,7 +734,7 @@ Give access until the end of the last period you were paid for: on each `succeed
 
 ### Limits
 
-USD only; card / Apple Pay / Google Pay via Stripe only; no free trial (first period charged at signup); no plan catalog, upgrade or proration (cancel and re-subscribe to change price/interval); customer can't update the card; fraud screening on signup only; manage subscriptions via Payviox, not by editing them in Stripe.
+Account currency only (USD or EUR); card / Apple Pay / Google Pay via Stripe only; no free trial (first period charged at signup); no plan catalog, upgrade or proration (cancel and re-subscribe to change price/interval); customer can't update the card; fraud screening on signup only; manage subscriptions via Payviox, not by editing them in Stripe.
 
 ### Testing
 

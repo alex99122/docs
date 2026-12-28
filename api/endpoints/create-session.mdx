@@ -1,7 +1,7 @@
 ---
 title: 'Create Session'
 openapi: 'POST /session'
-description: 'Create a payment session with amount (USD cents), customer, order_id and items. Supports public (pk_) and secret (sk_) API keys, optional IP validation (ip, a single address), direct provider redirect via paymentMethodId, session expiry (3 hours by default), rate limits (10 sessions per customer and 50 per IP every 60 minutes by default), error codes, and recurring billing via the optional subscription object (interval, interval_count — secret key only, amount = price per period)'
+description: 'Create a payment session with amount (in cents, USD or EUR depending on your account), customer, order_id and items. Supports public (pk_) and secret (sk_) API keys, optional IP validation (ip, a single address), direct provider redirect via paymentMethodId, session expiry (3 hours by default), rate limits (10 sessions per customer and 50 per IP every 60 minutes by default), error codes, and recurring billing via the optional subscription object (interval, interval_count — secret key only, amount = price per period)'
 ---
 
 ## Overview
@@ -13,7 +13,7 @@ Creates a new payment session for your customer. The session ID can be used to r
 </Tip>
 
 <Warning>
-  **USD only.** Always send `"currency": "USD"`: amounts are in US dollar cents and the API never converts a price. `"amount": 5000` is **$50.00**. If your prices are in another currency, convert them to USD yourself before creating the session.
+  **Send your account's currency.** It's `USD` by default, or `EUR` if you chose it under **Settings** > **Currency**. Amounts are in cents of that currency: `"amount": 5000` is $50.00, or €50.00 on an account in euros. Another currency is refused with a `400`: the API never converts a price. See [Currency](/api/introduction#currency).
 </Warning>
 
 <Note>
@@ -59,7 +59,9 @@ Authorization: Bearer YOUR_API_KEY
     ```
     
     <Warning>
-      Send **one address**, the customer's own. The API stores `ip` as you send it, without checking its format, and the payment page then only opens from the same network (same /16 for IPv4, same /64 for IPv6, or the same operator when one address is IPv4 and the other IPv6). A list of addresses, your server's address or a private address blocks **every** customer with a **403 IP mismatch** error.
+      Send the customer's own address. The payment page then only opens from the same network (same /16 for IPv4, same /64 for IPv6, or the same operator when one address is IPv4 and the other IPv6): the public address of your server or proxy blocks **every** customer with a **403 IP mismatch** error.
+
+      From a list such as `X-Forwarded-For`, the API keeps the first address. A value that isn't a public IP address (private address, address with a port, text) is refused with a `400`: leave `ip` out if you don't know it.
     </Warning>
   </Tab>
 </Tabs>
@@ -596,7 +598,7 @@ Add a `subscription` object to turn the session into a **subscription signup**: 
 - **Secret API Key** (`sk_`).
 - **Stripe connected** in your Payviox dashboard, with card (`stripe_credit`), Apple Pay (`stripe_apple_pay`) or Google Pay (`stripe_google_pay`) active. Only these methods are offered on the payment page of a subscription session; if you pass `paymentMethodId`, it must be one of them.
 - **Renewal events enabled** on your Stripe webhook endpoint `https://api.payviox.com/payment/stripe/webhook`: `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `customer.subscription.updated`, `customer.subscription.deleted`. See [Stripe setup](/guides/subscriptions#enable-the-stripe-renewal-events).
-- Amounts in **USD** cents, minimum `100` ($1.00) per period.
+- Amounts in cents of your account's currency, minimum `100` (1.00) per period.
 
 <CodeGroup>
 
@@ -751,11 +753,25 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
     - Required fields missing (`amount`, `currency`, `customer`, `order_id`, `items`)
     - `amount` doesn't match the sum of the items (`price` × `quantity`), or is below `100` or above `100000000`
     - Invalid item structure (missing name, quantity, or price)
+    - `currency` isn't the [currency of your account](/api/introduction#currency)
+    - `ip` isn't a public IP address (secret key only)
 
     ```json
     {
       "amount": ["The amount field is required."],
       "currency": ["The currency field is required."]
+    }
+    ```
+
+    ```json
+    {
+      "currency": ["This account only accepts USD."]
+    }
+    ```
+
+    ```json
+    {
+      "ip": ["The ip must be the customer's public IP address. Leave it out if you don't know it."]
     }
     ```
   </Accordion>
@@ -768,6 +784,14 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
     ```json
     {
       "error": "Payment method not found"
+    }
+    ```
+
+    On an account in euros, a method that can't charge in euros is refused too:
+
+    ```json
+    {
+      "error": "Payment method not available in EUR"
     }
     ```
   </Accordion>
@@ -882,13 +906,15 @@ Every successful response (201) carries `checkout_url`, the payment page for thi
 
     `type` is `customer` or `ip`, depending on the limit reached.
 
-    **How to resolve:** don't retry in a loop. Wait for your block duration (60 minutes by default) rather than relying on `retry_after` or the `Retry-After` header, whose value isn't reliable at the moment. Reuse the session you already created for this order (a session stays payable until it expires) and check that `customer` identifies one customer, not all of them.
+    **How to resolve:** don't retry in a loop. Wait for the number of seconds given by `retry_after`, also sent in the `Retry-After` header. Reuse the session you already created for this order (a session stays payable until it expires) and check that `customer` identifies one customer, not all of them.
   </Accordion>
 
   <Accordion title="5xx or timeout">
     The session may have been created without you receiving its ID. The endpoint has no idempotency key: calling it again creates another session with the same `order_id`.
 
     **How to resolve:** retry once. An unused session charges nobody and expires on its own, but it counts toward the [rate limits](#rate-limits).
+
+    A `503` with `"error": "Exchange rate unavailable, please try again later"` only concerns accounts in euros. No session was created: retry a few minutes later.
   </Accordion>
 </AccordionGroup>
 
@@ -959,8 +985,8 @@ After creating a session:
 
 <AccordionGroup>
   <Accordion title="Amount Validation">
-    - In USD cents: send an integer
-    - Minimum: `100` ($1.00). Maximum: `100000000` ($1,000,000.00)
+    - In cents of your account's currency: send an integer
+    - Minimum: `100` (1.00). Maximum: `100000000` (1,000,000.00)
     - Must equal the sum of all items (`price` × `quantity`)
   </Accordion>
 

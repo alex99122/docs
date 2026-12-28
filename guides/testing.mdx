@@ -21,7 +21,7 @@ A payment is a test when the **payment provider** is connected with test credent
     In the [Stripe dashboard](https://dashboard.stripe.com/test/apikeys), switch to test mode and copy the publishable key (`pk_test_...`) and the secret key (`sk_test_...`). These are **Stripe** keys: they go in the Payviox dashboard, never in the Payviox SDK or API calls.
   </Step>
   <Step title="Create the test-mode webhook endpoint in Stripe">
-    Still in test mode, open **Developers → Webhooks** in Stripe and add the endpoint `https://api.payviox.com/payment/stripe/webhook` with the `payment_intent.*` events. Copy its signing secret (`whsec_...`). Without it, Payviox never learns that the payment succeeded and sends you no webhook.
+    Still in test mode, open **Developers → Webhooks** in Stripe and add the endpoint `https://api.payviox.com/payment/stripe/webhook` with the `payment_intent.*` and `charge.refunded` events. Copy its signing secret (`whsec_...`). Without it, Payviox never learns that the payment succeeded and sends you no webhook. `charge.refunded` is only needed to [receive refunds](/guides/refunds#receive-stripe-refunds).
   </Step>
   <Step title="Enter them in Payviox">
     In the Payviox dashboard, open [Providers](https://dash.payviox.com/providers) → **Stripe**, enter the two test-mode keys and the test-mode signing secret, and activate the card method.

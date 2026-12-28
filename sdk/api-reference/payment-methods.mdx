@@ -84,7 +84,7 @@ async function processPayment() {
 | `name` | `string` | Human-readable name to display to users | `'Credit Card'`, `'PayPal'` |
 | `image` | `string` | Logo URL | `'https://img.payviox.com/payment-method/paypal.svg'` |
 | `fees` | `object` | `static_fees` in cents, `percent_fees` in hundredths of a percent | `{ static_fees: 30, percent_fees: 290 }` |
-| `currencies` | `string[]` or `null` | Used by the `currencies` filter only: the customer is always charged in USD | `['USD']` |
+| `currencies` | `string[]` or `null` | Used by the `currencies` filter only: it doesn't change the currency of the session | `['USD']` |
 | `countries` | `string[]` or `null` | Country codes (ISO 3166-1 alpha-2) where the method is offered. `null`: everywhere | `['US', 'FR', 'DE']` |
 
 Examples of IDs: `stripe_credit` and `whop_card` (cards), `paypal`, `kakaopay_kr` and `bancontact_be` (Payssion local methods), `uniwire_usdt_trc20` and `mixpay` (crypto). Only the methods of the providers connected to your account can be used: always read the IDs from `getPaymentsMethods()`.
@@ -104,7 +104,7 @@ The `getPaymentsMethods()` method accepts optional filters:
 
 | Filter | Type | Description | Example |
 |--------|------|-------------|---------|
-| `currencies` | `string \| string[]` | Filter by one or multiple currency codes. Sessions are always in USD | `'USD'` |
+| `currencies` | `string \| string[]` | Filter by one or multiple currency codes | `'USD'` |
 | `countries` | `string \| string[]` | Filter by one or multiple country codes | `'FR'` or `['FR', 'DE', 'ES']` |
 
 **Example usage:**

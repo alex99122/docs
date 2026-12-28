@@ -100,8 +100,8 @@ Payviox sends different webhook events based on the payment lifecycle:
 <AccordionGroup>
 <Accordion title="1. Session Creation (Your Application)">
 Your application creates a payment session by calling Payviox with:
-- **Amount** (in US dollar cents)
-- **Currency** (always `USD`)
+- **Amount** (in cents)
+- **Currency** (the one of your account, `USD` or `EUR`)
 - **Order details** (customer ID, order ID, items)
 - **Payment method** (card, crypto, bank transfer, etc.)
 

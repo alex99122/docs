@@ -92,7 +92,15 @@ If you serve the checkout from your own subdomain, the page is at `https://pay.y
 
 ## Currency
 
-Every amount is in **US dollar cents**: always send `"currency": "USD"`. The API never converts a price, so convert yours to USD before creating a session.
+Your account has **one currency**, `USD` or `EUR`. Your prices, the payment page, webhooks and dashboard totals all use it. It's `USD` unless you change it under **Settings** > **Currency**, which is only possible before your first payment session.
+
+Amounts are in **cents** of that currency: `5000` is $50.00, or €50.00 on an account in euros. Send your account's currency with every session. The API refuses another one with a `400` and never converts a price: if you sell in a third currency, convert your prices first.
+
+<Note>
+  An account in euros can only charge with **Stripe**: the payment page hides the methods of the other providers, and Stripe methods that only charge in US dollars, such as Cash App. If your Stripe account has no EUR balance, Stripe converts the payments and charges you for it.
+
+  Payviox fees, your [balance](/api/endpoints/get-balance) and [payouts](/api/payout/introduction) stay in USD.
+</Note>
 
 ## Support
 
