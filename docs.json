@@ -27,6 +27,8 @@
           {
             "group": "Guides",
             "pages": [
+              "guides/testing",
+              "guides/refunds",
               "guides/subscriptions",
               "guides/custom-checkout-domain"
             ]
@@ -40,7 +42,8 @@
             "group": "SDK - Getting Started",
             "pages": [
               "sdk/introduction",
-              "sdk/installation"
+              "sdk/installation",
+              "sdk/quickstart"
             ]
           },
           {
@@ -101,7 +104,8 @@
           {
             "group": "API Payout - Endpoints",
             "pages": [
-              "api/payout/create-payout-user"
+              "api/payout/create-payout-user",
+              "api/payout/withdraw-funds"
             ]
           },
           {
@@ -130,6 +134,7 @@
     "dark": "/logo/dark.svg"
   },
   "api": {
+    "openapi": "api-reference.yaml",
     "playground": {
       "mode": "show"
     },
@@ -137,7 +142,6 @@
       "method": "bearer"
     }
   },
-  "openapi": "api-reference.yaml",
   "background": {
     "decoration": "gradient"
   },
@@ -154,6 +158,12 @@
       "href": "https://dash.payviox.com"
     }
   },
+  "redirects": [
+    {
+      "source": "/api/webhooks",
+      "destination": "/webhooks/integration"
+    }
+  ],
   "footer": {
     "socials": {
       "x": "https://x.com/payviox",

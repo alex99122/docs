@@ -13,6 +13,15 @@ Three complete setups. Option 1 is the [recommended integration](/quickstart/int
 Your server creates the session (amount computed from your own data, `ip` passed for fraud prevention), the browser only receives a session ID.
 
 ```javascript server.js — Express
+// The customer's own IP address, never your proxy's and never a list.
+// Behind Cloudflare: CF-Connecting-IP. Behind your own proxy: first address of X-Forwarded-For.
+function clientIp(req) {
+  const ip = req.headers['cf-connecting-ip']
+    ?? req.headers['x-forwarded-for']?.split(',')[0]
+    ?? req.socket.remoteAddress;
+  return ip.trim().replace(/^::ffff:/, '');
+}
+
 app.post('/api/checkout', async (req, res) => {
   const cart = await getCart(req.user.id); // amount comes from YOUR data, not the browser
 
@@ -29,7 +38,7 @@ app.post('/api/checkout', async (req, res) => {
       email: req.user.email, // the payment page won't ask for it
       description: `Order #${cart.id}`,
       order_id: `order_${cart.id}`,
-      ip: req.ip, // fraud prevention — requires the secret key
+      ip: clientIp(req), // fraud prevention — requires the secret key
       items: cart.items.map((i) => ({ name: i.name, quantity: i.qty, price: i.priceCents })),
     }),
   });
@@ -62,6 +71,10 @@ app.post('/api/checkout', async (req, res) => {
 </script>
 ```
 
+<Warning>
+`ip` must be the address the customer opens the payment page from. A wrong value (your server, your proxy, a list of addresses) locks **every** customer out with a 403. If you can't read it reliably, leave `ip` out. See [Create Session](/api/endpoints/create-session).
+</Warning>
+
 <Check>
 The amount never travels through the browser, so it can't be tampered with — and you still get the SDK's redirect handling.
 </Check>
@@ -85,7 +98,7 @@ Full HTML page with SDK integration:
 
   <script src="https://sdk.payviox.com/payviox.js"></script>
   <script>
-    const payviox = new Payviox('your_api_token');
+    const payviox = new Payviox('pk_live_your_key');
 
     async function initiatePayment() {
       try {
@@ -127,7 +140,7 @@ For backend services, mobile app backends, non-JavaScript stacks, and payment li
 
 ```bash
 curl -X POST https://api.payviox.com/session \
-  -H "Authorization: Bearer your_api_token" \
+  -H "Authorization: Bearer sk_live_your_key" \
   -H "Content-Type: application/json" \
   -d '{
     "amount": 1000,
@@ -155,7 +168,7 @@ Passing an optional `paymentMethodId` sends the customer straight to that provid
 
 ## Webhook Handler Examples
 
-All three setups require a webhook handler on your server — it's what confirms the payment.
+All three setups require a webhook handler on your server — it's what confirms the payment. The webhook token that signs the requests is in the dashboard, under **Developers** > **API keys** > **IPN key (webhooks)**.
 
 <CodeGroup>
 
@@ -166,7 +179,7 @@ $payload = file_get_contents('php://input');
 $signature = $_SERVER['HTTP_SIGNATURE'];
 
 // Verify signature
-$computed = hash_hmac('sha256', $payload, 'your_webhook_token');
+$computed = hash_hmac('sha256', $payload, getenv('PAYVIOX_WEBHOOK_TOKEN'));
 if (!hash_equals($computed, $signature)) {
     http_response_code(401);
     exit('Invalid signature');
@@ -201,11 +214,13 @@ app.post('/webhook', express.raw({ type: 'application/json' }), (req, res) => {
   
   // Verify signature
   const computed = crypto
-    .createHmac('sha256', process.env.WEBHOOK_TOKEN)
+    .createHmac('sha256', process.env.PAYVIOX_WEBHOOK_TOKEN)
     .update(payload)
     .digest('hex');
   
-  if (computed !== signature) {
+  const expected = Buffer.from(computed);
+  const received = Buffer.from(signature || '');
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
     return res.status(401).json({ error: 'Invalid signature' });
   }
   
@@ -229,13 +244,15 @@ from flask import Flask, request, jsonify
 import hmac
 import hashlib
 import json
+import os
 
 app = Flask(__name__)
+webhook_token = os.environ['PAYVIOX_WEBHOOK_TOKEN']
 
 @app.route('/webhook', methods=['POST'])
 def webhook():
     payload = request.get_data(as_text=True)
-    signature = request.headers.get('Signature')
+    signature = request.headers.get('Signature', '')
     
     # Verify signature
     computed = hmac.new(
@@ -266,18 +283,15 @@ if __name__ == '__main__':
 ## Testing Your Integration
 
 <Steps>
-<Step title="Use test credentials">
-Use your test API token to avoid real charges:
-```javascript
-const payviox = new Payviox('pk_test_xxxxxxxxxxxxx');
-```
+<Step title="Connect your Stripe test-mode keys">
+There are no `pk_test_` keys: you keep your Payviox `pk_live_` and `sk_live_` keys. Connect your Stripe **test-mode** keys in the Payviox dashboard, before you go live. See [Test your integration](/guides/testing).
 </Step>
 
-<Step title="Test card numbers">
-Use these test card numbers in the payment form:
+<Step title="Pay with a Stripe test card">
+Any future expiry date and any CVC:
 - `4242 4242 4242 4242` - Successful payment
 - `4000 0000 0000 0002` - Card declined
-- `4000 0000 0000 0341` - Insufficient funds
+- `4000 0000 0000 9995` - Insufficient funds
 </Step>
 
 <Step title="Test webhooks locally">
@@ -285,11 +299,11 @@ Use [ngrok](https://ngrok.com) to expose your local server:
 ```bash
 ngrok http 3000
 ```
-Then configure the ngrok URL as your webhook URL.
+Then enter the ngrok URL under **Developers** > **Webhooks** in the dashboard and click **Send test**.
 </Step>
 
 <Step title="Monitor in dashboard">
-View all test transactions in your [dashboard](https://dash.payviox.com/payments).
+Find your test payments under [Transactions](https://dash.payviox.com/transactions).
 </Step>
 </Steps>
 

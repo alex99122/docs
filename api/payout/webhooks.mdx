@@ -1,6 +1,6 @@
 ---
 title: 'Payout Webhooks'
-description: 'Receive real-time notifications when payout events occur'
+description: 'Payout webhooks have their own URL and token: payout.created, payout.processing, payout.succeeded, payout.failed, payout.rejected and payout.reversed. HMAC-SHA256 signature, payload by provider (paypal, crypto), retry policy (4 attempts)'
 ---
 
 ## Overview
@@ -8,7 +8,7 @@ description: 'Receive real-time notifications when payout events occur'
 Payout webhooks allow Payviox to send real-time HTTP POST notifications to your server when payout status changes occur. This enables you to keep your application synchronized with payout statuses without polling the API.
 
 <Info>
-  Payout webhooks use a **separate URL and secret token** from payment webhooks. Configure your payout webhook URL in the [Payviox Dashboard](https://dash.payviox.com) under **Payout** > **Webhooks**.
+  Payout webhooks use a **separate URL and secret token** from payment webhooks. Configure your payout webhook URL in the [Payviox Dashboard](https://dash.payviox.com) under **Payout Developers**.
 </Info>
 
 ## Configuration
@@ -18,7 +18,7 @@ Payout webhooks allow Payviox to send real-time HTTP POST notifications to your 
     Create an endpoint on your server to receive POST requests (e.g., `https://yourdomain.com/api/payout-webhook`)
   </Step>
   <Step title="Add URL to Dashboard">
-    Go to your [Payviox Dashboard](https://dash.payviox.com) and navigate to **Payout** > **Webhooks**
+    Go to your [Payviox Dashboard](https://dash.payviox.com) and open [Payout Developers](https://dash.payviox.com/payout/developers)
   </Step>
   <Step title="Enter Your Payout Webhook URL">
     Paste your endpoint URL in the payout webhook URL field
@@ -43,9 +43,9 @@ You can subscribe to the following payout webhook events:
 | `payout.created` | Payout order has been created | Update status to "processing" |
 | `payout.processing` | Payout is being sent | Inform the recipient that the payout is on its way |
 | `payout.succeeded` | Payout confirmed and delivered | Confirm delivery to the recipient |
-| `payout.failed` | Payout failed | Contact support or retry |
-| `payout.rejected` | Payout was rejected | Inform the recipient of the rejection |
-| `payout.reversed` | A payout that had already succeeded was reversed afterwards | Undo whatever you did on `payout.succeeded` — the funds are back in your payout balance |
+| `payout.failed` | Payout failed | Don't pay the recipient again yourself. The balance isn't always restored automatically: check it with [`GET /payout/{hash}`](/api/payout/withdraw-funds), and contact support if the amount is missing |
+| `payout.rejected` | Payout was rejected. The funds are back in the recipient's balance | Inform the recipient of the rejection |
+| `payout.reversed` | A payout that had already succeeded was reversed afterwards | Undo whatever you did on `payout.succeeded`. The funds are back in the recipient's balance |
 
 <Note>
   `payout.reversed` is the only event that can arrive **after** `payout.succeeded`. If you credit recipients as soon as a payout succeeds, handle this event to roll that credit back.
@@ -151,7 +151,7 @@ Example for `payout.succeeded` with `provider` `paypal`:
 ### Payload Fields
 
 <ParamField path="amount" type="integer" required>
-  The payout amount in the smallest currency unit (e.g., cents for USD)
+  The payout amount in US dollar cents
 </ParamField>
 
 <ParamField path="currency" type="string" required>
@@ -159,11 +159,11 @@ Example for `payout.succeeded` with `provider` `paypal`:
 </ParamField>
 
 <ParamField path="fees" type="integer">
-  Fees amount in the smallest currency unit. Omitted if zero.
+  Fees amount in US dollar cents. Omitted if zero.
 </ParamField>
 
 <ParamField path="net_amount" type="integer">
-  Amount after fees in the smallest currency unit. Omitted if equal to `amount`.
+  Amount after fees in US dollar cents. Omitted if equal to `amount`.
 </ParamField>
 
 <ParamField path="metadata" type="object" required>
@@ -183,10 +183,11 @@ Example for `payout.succeeded` with `provider` `paypal`:
   - `payout.succeeded`: Payout confirmed and delivered.
   - `payout.failed`: Payout failed.
   - `payout.rejected`: Payout was rejected.
+  - `payout.reversed`: A payout that had succeeded was reversed afterwards.
 </ParamField>
 
 <ParamField path="reason" type="string">
-  **Only on `payout.rejected`.** Human-readable rejection note entered by the admin (PayPal payouts). Omitted if no note was provided.
+  **Only on `payout.rejected` and `payout.reversed`.** Human-readable note entered by the admin (PayPal payouts). Omitted if no note was provided.
 </ParamField>
 
 <ParamField path="provider" type="string" required>
@@ -194,7 +195,7 @@ Example for `payout.succeeded` with `provider` `paypal`:
 </ParamField>
 
 <ParamField path="order_id" type="string" required>
-  Unique order identifier for this payout
+  Unique identifier of the payout in Payviox: the `_id` of the withdrawal in [`GET /crypto/withdrawals`](/api/payout/withdraw-funds#list-crypto-withdrawals). To match a webhook with the response of the withdrawal request, use the `order_id` of the provider object instead: `paypal.order_id` is the `order_id` of `POST /payout/paypal/request`, and `crypto.order_id` is the `withdrawal_id` of `POST /crypto/withdraw`
 </ParamField>
 
 <ParamField path="recipient" type="object" required>
@@ -336,10 +337,11 @@ function verifyPayoutWebhookSignature(payload, receivedSignature, payoutWebhookT
         .update(payload)
         .digest('hex');
 
-    return crypto.timingSafeEqual(
-        Buffer.from(computedSignature),
-        Buffer.from(receivedSignature)
-    );
+    const expected = Buffer.from(computedSignature);
+    const received = Buffer.from(receivedSignature || '');
+
+    // timingSafeEqual throws when the lengths differ
+    return expected.length === received.length && crypto.timingSafeEqual(expected, received);
 }
 
 app.post('/api/payout-webhook', express.raw({ type: 'application/json' }), (req, res) => {
@@ -388,7 +390,7 @@ def verify_payout_webhook_signature(payload, received_signature, payout_webhook_
 @app.route('/api/payout-webhook', methods=['POST'])
 def handle_payout_webhook():
     payload = request.get_data(as_text=True)
-    received_signature = request.headers.get('Signature')
+    received_signature = request.headers.get('Signature', '')
     payout_webhook_token = os.environ.get('PAYVIOX_PAYOUT_WEBHOOK_TOKEN')
 
     if not verify_payout_webhook_signature(payload, received_signature, payout_webhook_token):
@@ -428,7 +430,7 @@ Payviox implements an automatic retry mechanism for failed payout webhook delive
 </Steps>
 
 <Info>
-  After 4 failed attempts, the webhook will be marked as failed. You can manually retry failed webhooks from the Payviox Dashboard under **Payout** > **Webhook Logs**.
+  After 4 failed attempts, the webhook will be marked as failed. You can retry failed webhooks from the dashboard, under [Developers > Operations](https://dash.payviox.com/developers?section=operations).
 </Info>
 
 ### Success Criteria
@@ -441,8 +443,8 @@ A webhook is considered successfully delivered when your endpoint:
 
 You can send a test payout webhook from the dashboard to verify your integration:
 
-1. Go to **Payout** > **Webhooks** in the dashboard
-2. Click **Send Test Webhook**
+1. Open [Payout Developers](https://dash.payviox.com/payout/developers) in the dashboard
+2. Click **Send test**
 3. Select the event type to test
 4. The test payload will include `"test_mode": true`
 
@@ -452,16 +454,14 @@ You can send a test payout webhook from the dashboard to verify your integration
 
 ## Best Practices
 
-<Checklist>
-  <Check>Always verify webhook signatures before processing</Check>
-  <Check>Use HTTPS for your webhook endpoint</Check>
-  <Check>Store your payout webhook token securely (environment variables)</Check>
-  <Check>Return 200 OK immediately, then process asynchronously</Check>
-  <Check>Implement idempotency using `order_id` + `type` to handle duplicate webhooks</Check>
-  <Check>Use timing-safe comparison functions for signature verification</Check>
-  <Check>Log all webhook attempts with timestamps for debugging</Check>
-  <Check>Keep your payout webhook token separate from your payment webhook token</Check>
-</Checklist>
+- Always verify webhook signatures before processing
+- Use HTTPS for your webhook endpoint
+- Store your payout webhook token securely (environment variables)
+- Return 200 OK immediately, then process asynchronously
+- Implement idempotency using `order_id` + `type` to handle duplicate webhooks
+- Use timing-safe comparison functions for signature verification
+- Log all webhook attempts with timestamps for debugging
+- Keep your payout webhook token separate from your payment webhook token
 
 ## Troubleshooting
 
@@ -506,10 +506,10 @@ You can send a test payout webhook from the dashboard to verify your integration
 
 If you're having trouble with payout webhook integration:
 
-- Check the **Payout Webhook Logs** in your dashboard
+- Check the deliveries under [Developers > Operations](https://dash.payviox.com/developers?section=operations) in your dashboard
 - Review your server logs for errors
 - Contact [support@payviox.com](mailto:support@payviox.com) for assistance
 
 <Tip>
-  Use the **Send Test Webhook** feature in the dashboard to quickly verify your integration before going live.
+  Use **Send test** under **Payout Developers** in the dashboard to quickly verify your integration before going live.
 </Tip>

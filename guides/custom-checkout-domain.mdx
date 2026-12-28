@@ -21,14 +21,14 @@ The default checkout on `secure.payviox.com` keeps working after you add a custo
 | | Without a custom domain | With `pay.yourstore.com` active |
 |---|---|---|
 | Payment page (redirect or iframe) | `https://secure.payviox.com/{session_id}` | `https://pay.yourstore.com/{session_id}` |
-| SDK script | `https://sdk.payviox.com/payviox.js` | `https://pay.yourstore.com/sdk.js` (or keep the CDN / npm package) |
+| SDK script | `https://sdk.payviox.com/payviox.js` | `https://pay.yourstore.com/sdk.js` (or keep the CDN) |
 | SDK initialization | `new Payviox('pk_...')` | `new Payviox('pk_...', { checkoutUrl: 'https://pay.yourstore.com' })` |
 | Server-side calls with your secret key (`sk_`) | `https://api.payviox.com` | `https://api.payviox.com` (unchanged) |
 | Webhooks | Unchanged | Unchanged |
 
 Everything your **customer's browser** loads goes through your subdomain: the payment page, the API calls it makes, and the SDK. Calls from **your server** stay on `api.payviox.com`. Those are server to server, and the filters don't affect them.
 
-The rest works as before: the customer's IP address reaches Payviox unchanged (the `ip` parameter of `POST /session` and the fraud checks keep working), and the domain serves both test (`pk_test_`/`sk_test_`) and live sessions.
+The rest works as before: the customer's IP address reaches Payviox unchanged (the `ip` parameter of `POST /session` and the fraud checks keep working).
 
 ## Before you start
 
@@ -172,7 +172,7 @@ window.addEventListener('message', (event) => {
 ```
 
 <Note>
-Iframe mode still requires the site that **embeds** the iframe (for example `www.yourstore.com`) to be whitelisted in your dashboard settings, as with `secure.payviox.com`. Your checkout subdomain itself doesn't need to be whitelisted.
+You can embed the iframe on any site, as with `secure.payviox.com`: there's no domain to declare in the dashboard.
 </Note>
 
 ### With the SDK: `checkoutUrl`
@@ -198,15 +198,7 @@ The recommended integration doesn't change: your backend creates the session wit
 </script>
 ```
 
-`openIframe()`, `createSession()` and `getPaymentsMethods()` use your domain the same way. With the npm package:
-
-```javascript
-import Payviox from '@payviox/sdk';
-
-const payviox = new Payviox('pk_live_your_key', {
-  checkoutUrl: 'https://pay.yourstore.com'
-});
-```
+`openIframe()`, `createSession()` and `getPaymentsMethods()` use your domain the same way. In a bundled app (React, Vue…), load the same script and use `window.Payviox`: see [Installation](/sdk/installation#react-vue-and-other-bundled-apps).
 
 <Tip>
 **Load the SDK from your subdomain.** `https://pay.yourstore.com/sdk.js` is the same SDK as `https://sdk.payviox.com/payviox.js`. Loading it from your domain means a filter that blocks Payviox domains can't block the script either. It's always the latest version, so it supports `checkoutUrl`.
@@ -276,7 +268,7 @@ The feature isn't enabled on the platform you're connected to. Contact Payviox s
 
 <Accordion title="The SDK still opens secure.payviox.com">
 - Check that you pass `{ checkoutUrl: 'https://pay.yourstore.com' }` as the **second** argument of `new Payviox()`.
-- An old copy of the SDK ignores `checkoutUrl`. Load `https://pay.yourstore.com/sdk.js`, or update `@payviox/sdk`.
+- An old copy of the SDK hosted on your site ignores `checkoutUrl`. Load `https://pay.yourstore.com/sdk.js` or `https://sdk.payviox.com/payviox.js` instead.
 </Accordion>
 
 <Accordion title="Iframe events are ignored">
